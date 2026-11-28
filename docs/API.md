@@ -31,8 +31,8 @@ Errors: `401 {code:"unauthenticated"}`, `403 {code:"forbidden"|"hotel_suspended"
 |---|---|---|
 | Dashboard | GET /dashboard | DashboardService (partly TODO) |
 | Own hotel | GET/PATCH /my-hotel | settings |
-| Bookings | apiResource /bookings; POST /bookings/{id}/payments, /cancel | filters `status,eventType,shift,hallName,eventDate`; 422 if hall taken |
-| Requisition | GET /bookings/{id}/requisition; POST …/requisition/issue | issue is all-or-nothing |
+| Bookings | apiResource /bookings; POST /bookings/{id}/payments, /cancel | filters `status,eventType,shift,hallName,eventDate`; 422 if hall taken or date is in the past. POST/PATCH responses carry an extra top-level `requisition` `{status: issued\|shortage\|draft\|none, shortages[]}`: a confirmed booking with a menu takes its stock automatically (recalculated when guests/menu change, restored on cancel/delete) |
+| Requisition | GET /bookings/{id}/requisition; POST …/requisition/issue | issue is idempotent and all-or-nothing (shortage → nothing taken) |
 | Halls, Menus | apiResource /halls, /menus | menu = `{name, pricePerPerson, ingredients:[{inventoryItemId, perPerson}]}`, at least 1 ingredient; DELETE refused (422) while a booking uses the menu |
 | Inventory | apiResource /inventory-items | quantity only via stock endpoints |
 | Stock | GET /stock-movements; POST /stock-movements/in, /out, /spoilage | 422 when stock too low |
@@ -40,8 +40,8 @@ Errors: `401 {code:"unauthenticated"}`, `403 {code:"forbidden"|"hotel_suspended"
 | Salaries | apiResource /salary-payments | unique per employee+month; filters `month,employeeId,status` |
 | Partners | apiResource /partners; POST /partners/{id}/transactions | withdrawal ≠ expense |
 | Loans | apiResource /loans; POST /loans/{id}/repayments | filter `type` |
-| Expenses | apiResource /expenses | filter `category` |
+| Expenses | apiResource /expenses | filter `category`; category is free text (max 60), owner can type any |
 | External income | apiResource /external-income | |
-| Reports | GET /reports/profit-loss | 501 stub |
+| Reports | GET /reports/profit-loss?year=&month= | detailed profit/loss (month optional = whole year). `bookings[]` = per booking {bookedTotal, foodCost (stock served, `foodIssued` false = estimate), remaining}; `totals.bookingsProfit` = Σ remaining; `profit` = bookingsProfit + externalIncome − expenses − salaries. Also externalIncome, expensesByCategory (with entries), salaries, stockPurchases (info only, not a cost) |
 
 `apiResource` = GET list, POST create, GET one, PUT/PATCH update, DELETE.

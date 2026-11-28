@@ -14,7 +14,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * DashboardProfitTest  -  profit / loss on the dashboard (income - expenses - salaries - stock purchases, negative = loss).
+ * DashboardProfitTest  -  profit / loss on the dashboard (booking value - food served from stock + external - expenses - salaries, negative = loss).
  * Run:  php artisan test --filter=DashboardProfitTest
  *
  * !! NOT RUN YET !! Written without a Laravel install; fix the test or the code if something fails.
@@ -51,12 +51,27 @@ class DashboardProfitTest extends TestCase
         Sanctum::actingAs($owner);
         $json = $this->getJson("/api/dashboard?year=$year")->assertOk()->json();
 
-        $this->assertEquals(-700, $json['monthly'][2]['profit']);   // March: 500 - 800 - 300 stock = a loss
-        $this->assertEquals(300, $json['monthly'][2]['stock']);
+        // Buying stock is NOT a cost until it is served at a booking, so the 300 of rice bought does not change profit.
+        $this->assertEquals(-300, $json['monthly'][2]['profit']);   // March: 500 external - 800 expenses = a loss
+        $this->assertEquals(300, $json['monthly'][2]['stock']);     // shown as information only
         $this->assertEquals(-100, $json['monthly'][3]['profit']);   // April: 0 - 100
-        $this->assertEquals(-800, $json['yearProfit']);
+        $this->assertEquals(-400, $json['yearProfit']);
         $this->assertEquals(300, $json['yearStock']);
         $this->assertEquals(900, $json['yearExpenses']);
         $this->assertEquals(0, $json['yearSalaries']);
+    }
+
+    public function test_owner_can_type_a_custom_expense_category_and_it_shows_in_the_breakdown(): void
+    {
+        $owner = $this->owner();
+        $year = (int) now()->year;
+        Sanctum::actingAs($owner);
+
+        $this->postJson('/api/expenses', ['date' => "$year-05-02", 'category' => 'Generator repair', 'description' => 'Fixed', 'amount' => 250, 'paymentMethod' => 'Cash'])
+            ->assertCreated()->assertJsonPath('category', 'Generator repair');
+
+        $json = $this->getJson("/api/dashboard?year=$year")->assertOk()->json();
+        $this->assertEquals(250, $json['monthly'][4]['expenseBreakdown']['Generator repair']);
+        $this->assertEquals(-250, $json['monthly'][4]['profit']);
     }
 }
