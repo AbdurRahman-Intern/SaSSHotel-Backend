@@ -22,7 +22,7 @@ class HotelManagementTest extends TestCase
 
     private function superAdmin(): User
     {
-        return User::create(['name' => 'Admin', 'email' => 'admin@test.dev', 'password' => 'secret123', 'role' => 'super_admin']);
+        return User::firstOrCreate(['email' => 'admin@test.dev'], ['name' => 'Admin', 'password' => 'secret123', 'role' => 'super_admin']);
     }
 
     /** @return array{0: Hotel, 1: User} a hotel and its owner */

@@ -79,7 +79,8 @@ class BookingController extends TenantCrudController
         // Take the menu items out of the warehouse (all or nothing). `requisition` tells the frontend what happened.
         $requisition = $this->requisitions->sync($booking->fresh());
 
-        return (new BookingResource($booking->fresh('payments')))->additional(['requisition' => $requisition])->response()->setStatusCode(201);
+        // NOTE: ->additional() would wrap the booking in {data: ...}; merge into the flat JSON instead so `id` stays top-level.
+        return response()->json(array_merge((new BookingResource($booking->fresh('payments')))->resolve(), ['requisition' => $requisition]), 201);
     }
 
     /** PATCH /api/bookings/{id} - re-checks the hall when date/shift/hall changed. */
@@ -105,7 +106,7 @@ class BookingController extends TenantCrudController
         // Guests / menu / status may have changed: make the warehouse match again.
         $requisition = $this->requisitions->sync(Booking::findOrFail($id));
 
-        return $resource->additional(['requisition' => $requisition]);
+        return response()->json(array_merge($resource->resolve(), ['requisition' => $requisition]));
     }
 
     /** DELETE /api/bookings/{id} - the booking's items go back into the warehouse first. */
