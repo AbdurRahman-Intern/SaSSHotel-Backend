@@ -30,30 +30,87 @@ class BookingController extends TenantCrudController
     protected function filterable(): array { return ['status', 'eventType', 'shift', 'hallName', 'eventDate']; }
     protected function orderBy(): array { return ['event_date', 'desc']; }
 
-    protected function rules(?string $id): array
-    {
-        return [
-            'clientName' => ['required', 'string', 'max:255'],
-            'clientPhone' => ['required', 'string', 'max:40'],
-            'eventType' => ['required', Rule::in(['Wedding', 'Engagement', 'Reception', 'Birthday', 'Corporate', 'Other'])],
-            'eventDate' => ['required', 'date'],
-            'shift' => ['required', Rule::in(['Day', 'Night'])],
-            'guestCount' => ['required', 'integer', 'min:1'],
-            // The hall must be one of MY hotel's halls.
-            'hallName' => ['required', Rule::exists('halls', 'name')->where('tenant_id', Tenancy::id())],
-            'menuId' => ['nullable', Tenancy::exists('menus')],
-            'foodPricePerPerson' => ['required', 'numeric', 'min:0'],
-            'photographyPrice' => ['numeric', 'min:0'],
-            'decorationPrice' => ['numeric', 'min:0'],
-            'serviceCharge' => ['numeric', 'min:0'],
-            'otherCharges' => ['numeric', 'min:0'],
-            'discount' => ['numeric', 'min:0'],
-            'advancePaid' => ['numeric', 'min:0'],
-            'status' => ['required', Rule::in(['draft', 'pending', 'confirmed', 'completed', 'cancelled'])],
-            'notes' => ['nullable', 'string'],
-        ];
-        // TODO: reject `discount` bigger than the total and `advancePaid` bigger than the total.
-    }
+   
+protected function rules(?string $id): array
+{
+    // Store requires the essential booking fields.
+    // PATCH allows updating selected fields.
+    $required = $id === null ? 'required' : 'sometimes';
+
+    return [
+        'clientName' => [$required, 'string', 'max:255'],
+        'clientPhone' => [$required, 'string', 'max:40'],
+
+        'eventType' => [
+            $required,
+            Rule::in([
+                'Wedding',
+                'Engagement',
+                'Reception',
+                'Birthday',
+                'Corporate',
+                'Other'
+            ])
+        ],
+
+        'eventDate' => [$required, 'date'],
+
+        'shift' => [
+            $required,
+            Rule::in(['Day', 'Night'])
+        ],
+
+        // Original agreed guest count.
+        'guestCount' => [$required, 'integer', 'min:1'],
+
+        // Actual attendance can be recorded later.
+       'actualGuestCount' => [
+    $id === null ? 'prohibited' : 'sometimes',
+    'nullable',
+    'integer',
+    'min:0',
+    ],
+
+        'hallName' => [
+            $required,
+            Rule::exists('halls', 'name')
+                ->where('tenant_id', Tenancy::id())
+        ],
+
+        'menuId' => [
+            'sometimes',
+            'nullable',
+            Tenancy::exists('menus')
+        ],
+
+        'foodPricePerPerson' => [
+            $required,
+            'numeric',
+            'min:0'
+        ],
+
+        'photographyPrice' => ['sometimes', 'numeric', 'min:0'],
+        'decorationPrice' => ['sometimes', 'numeric', 'min:0'],
+        'serviceCharge' => ['sometimes', 'numeric', 'min:0'],
+        'otherCharges' => ['sometimes', 'numeric', 'min:0'],
+        'discount' => ['sometimes', 'numeric', 'min:0'],
+        'advancePaid' => ['sometimes', 'numeric', 'min:0'],
+
+        'status' => [
+            $required,
+            Rule::in([
+                'draft',
+                'pending',
+                'confirmed',
+                'completed',
+                'cancelled'
+            ])
+        ],
+
+        'notes' => ['sometimes', 'nullable', 'string'],
+    ];
+}
+
 
     /** POST /api/bookings */
     public function store(Request $request)

@@ -17,6 +17,9 @@ class MenuResource extends JsonResource
             'ingredients' => $this->ingredients->map(fn ($i) => [
                 'inventoryItemId' => $i->inventory_item_id,
                 'perPerson' => $i->per_person,
+                'formulaType' => $i->formula_type ?? 'per_guest',
+                'fixedQuantity' => $i->fixed_quantity,
+                'ranges' => $i->guest_ranges ?? [],
             ])->values(),
         ];
     }

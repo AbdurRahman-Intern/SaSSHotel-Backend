@@ -37,7 +37,7 @@ class RequisitionService
 
         return $menu->ingredients->map(function ($ing) use ($booking, $items) {
             $item = $items[$ing->inventory_item_id] ?? null;
-            $required = round($ing->per_person * $booking->guest_count, 2);
+            $required = $ing->quantityForGuests((int) $booking->guest_count);
 
             return [
                 'itemId' => $ing->inventory_item_id,

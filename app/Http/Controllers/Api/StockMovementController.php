@@ -10,6 +10,8 @@ use App\Support\Tenancy;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use App\Models\Booking;
 
 /**
  * StockMovementController  -  the warehouse ledger.
@@ -45,10 +47,43 @@ class StockMovementController extends Controller
         ]);
     }
 
+    // public function stockOut(Request $request)
+    // {
+    //     return $this->move($request, 'stockOut', ['bookingId' => ['nullable', Tenancy::exists('bookings')]]);
+    // }
     public function stockOut(Request $request)
-    {
-        return $this->move($request, 'stockOut', ['bookingId' => ['nullable', Tenancy::exists('bookings')]]);
+{
+    // When a booking is supplied, ensure that
+    // warehouse goods are not issued to a
+    // cancelled or draft booking.
+    if ($request->filled('bookingId')) {
+        $booking = Booking::findOrFail(
+            $request->input('bookingId')
+        );
+
+        if (in_array(
+            $booking->status,
+            ['cancelled', 'draft'],
+            true
+        )) {
+            throw ValidationException::withMessages([
+                'bookingId' =>
+                    'Cannot issue warehouse goods to a cancelled or draft booking.',
+            ]);
+        }
     }
+
+    return $this->move(
+        $request,
+        'stockOut',
+        [
+            'bookingId' => [
+                'nullable',
+                Tenancy::exists('bookings'),
+            ],
+        ]
+    );
+}
 
     /**
      * Keep the single-item API and accept one batch for the React warehouse forms.

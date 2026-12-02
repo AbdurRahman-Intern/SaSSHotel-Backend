@@ -3,24 +3,24 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\ProfitLossService;
 use Illuminate\Http\Request;
 
 /**
- * ReportController  -  STUB for the Reports page.
+ * ReportController  -  GET /api/reports/profit-loss?year=2026&month=11
  *
- * The React Reports page currently calculates its numbers in the browser from the lists it already loaded.
- * When data grows, move the heavy calculations here (the database is better at SUM/GROUP BY).
- *
- * TODO (suggested order):
- *   1. GET /api/reports/profit-loss?from=&to=   income - expenses by month
- *   2. GET /api/reports/bookings?from=&to=      count + revenue by event type
- *   3. GET /api/reports/inventory               stock value + spoilage by category
- *   4. CSV/PDF export (maatwebsite/excel or barryvdh/laravel-dompdf)
+ * `month` is optional: leave it out to get the whole year.
+ * The detailed numbers are built in ProfitLossService.
  */
 class ReportController extends Controller
 {
-    public function profitLoss(Request $request)
+    public function profitLoss(Request $request, ProfitLossService $report)
     {
-        return response()->json(['message' => 'Not implemented yet. See TODO in ReportController.'], 501);
+        $data = $request->validate([
+            'year' => ['nullable', 'integer', 'between:2000,2100'],
+            'month' => ['nullable', 'integer', 'between:1,12'],
+        ]);
+
+        return response()->json($report->build($data['year'] ?? (int) now()->year, $data['month'] ?? null));
     }
 }

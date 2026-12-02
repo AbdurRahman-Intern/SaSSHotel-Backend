@@ -24,7 +24,7 @@ class Booking extends Model
     protected $fillable = [
         'client_name', 'client_phone', 'event_type', 'event_date', 'shift', 'guest_count', 'hall_name',
         'menu_id', 'food_price_per_person', 'photography_price', 'decoration_price', 'service_charge',
-        'other_charges', 'discount', 'advance_paid', 'status', 'notes',
+        'other_charges', 'discount', 'advance_paid', 'status', 'notes','actual_guest_count',
     ];
 
     protected function casts(): array
@@ -32,6 +32,7 @@ class Booking extends Model
         return [
             'event_date' => 'date',
             'guest_count' => 'integer',
+            'actual_guest_count' => 'integer',
             'food_price_per_person' => 'float', 'photography_price' => 'float', 'decoration_price' => 'float',
             'service_charge' => 'float', 'other_charges' => 'float', 'discount' => 'float', 'advance_paid' => 'float',
         ];
@@ -48,14 +49,27 @@ class Booking extends Model
     }
 
     /** Estimated total of the event. Never below 0, even if the discount is bigger than the price. */
-    public function total(): float
+  
+public function total(): float
     {
-        $subtotal = $this->guest_count * $this->food_price_per_person
-            + $this->photography_price + $this->decoration_price
-            + $this->service_charge + $this->other_charges;
+    // Use actual guests if recorded.
+    // Otherwise, use the original booked guest count.
+    $billingGuests = $this->actual_guest_count
+        ?? $this->guest_count;
 
-        return max(0, $subtotal - $this->discount);
-    }
+    // Calculate food amount using billing guests.
+    $foodTotal = $billingGuests * $this->food_price_per_person;
+
+    // Add all additional charges.
+    $subtotal = $foodTotal
+        + $this->photography_price
+        + $this->decoration_price
+        + $this->service_charge
+        + $this->other_charges;
+
+    // Deduct discount and prevent negative totals.
+    return max(0, $subtotal - $this->discount);
+ }
 
     /** Cash actually received so far. Needs the `payments` relation (eager-load it to avoid N+1 queries). */
     public function received(): float
@@ -68,4 +82,9 @@ class Booking extends Model
     {
         return max(0, $this->total() - $this->received());
     }
+    
+    public function hawalas(): HasMany
+  {
+    return $this->hasMany(Hawala::class);
+  }
 }
