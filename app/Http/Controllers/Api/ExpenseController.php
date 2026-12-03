@@ -6,7 +6,7 @@ use App\Http\Resources\ExpenseResource;
 use App\Models\Expense;
 use Illuminate\Validation\Rule;
 
-/** ExpenseController  -  /api/expenses (daily operating costs). Supports ?category=Fuel */
+/** ExpenseController  -  /api/expenses (daily operating costs). Supports ?category=Fuel. The category is free text. */
 class ExpenseController extends TenantCrudController
 {
     protected function modelClass(): string { return Expense::class; }
@@ -18,7 +18,8 @@ class ExpenseController extends TenantCrudController
     {
         return [
             'date' => ['required', 'date'],
-            'category' => ['required', Rule::in(['Utilities', 'Fuel', 'Gas', 'Office Supplies', 'Maintenance', 'Internet', 'Transport', 'Rent', 'Miscellaneous'])],
+            // Free text: the owner can type any category (Rent, Photographer, Generator repair ...). Suggestions live in the frontend.
+            'category' => ['required', 'string', 'min:2', 'max:60'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'gt:0'],
             'paymentMethod' => ['required', Rule::in(['Cash', 'Bank'])],

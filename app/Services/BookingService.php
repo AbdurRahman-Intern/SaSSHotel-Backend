@@ -10,6 +10,20 @@ use Illuminate\Validation\ValidationException;
 class BookingService
 {
     /**
+     * A booking can not be registered for a day that has already passed.
+     * "Today" is the hotel's local day (set APP_TIMEZONE=Asia/Kabul in .env).
+     * Call this only for a NEW booking or when the date was CHANGED, so old bookings can still be edited.
+     */
+    public function assertDateNotPast(string $date): void
+    {
+        if (\Carbon\Carbon::parse($date)->toDateString() < now()->toDateString()) {
+            throw ValidationException::withMessages([
+                'eventDate' => 'The event date can not be before today.',
+            ]);
+        }
+    }
+
+    /**
      * Is the hall free for this date + shift?  Throws a 422 if another ACTIVE booking has it.
      * Cancelled bookings do not block the hall.
      *

@@ -6,12 +6,24 @@ use App\Http\Resources\MenuResource;
 use App\Models\Menu;
 use App\Support\Tenancy;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * MenuController  -  /api/menus. A menu has a recipe (`ingredients`).
- * Example of the saved() hook: after the menu row is saved, we replace its child rows.
+ * MenuController  -  /api/menus: the food menus a hotel offers, each with a price per person and a RECIPE.
+ *
+ * HOW MENUS ARE USED
+ *   - On a booking the owner picks a menu "according to the customer's desire". The booking copies the menu's
+ *     price per person (and the owner may still change it for that customer).
+ *   - The warehouse requisition (hawala) multiplies the recipe by the guest count:  perPerson x guests.
+ *   - To make a special menu for one customer, the React app opens the menu form pre-filled from an existing menu
+ *     and saves it as a NEW menu. There is no special "duplicate" endpoint: it is just POST /menus.
+ *
+ * IMPORTANT: editing a menu's recipe changes the hawala of EVERY booking that uses it. The React app warns about this.
+ *
+ * Example of the saved() hook: after the menu row is saved, we replace its child rows (the recipe).
  */
 class MenuController extends TenantCrudController
 {
@@ -89,5 +101,27 @@ class MenuController extends TenantCrudController
                 'guest_ranges' => ($line['formulaType'] ?? 'per_guest') === 'guest_range' ? $line['ranges'] : null,
             ]);
         }
+    }
+
+    /**
+     * DELETE /api/menus/{id}
+     *
+     * Refused (422) while any booking uses the menu. Without this check the database would quietly set the
+     * booking's menu to NULL and the booking would lose its hawala. Edit the menu or make a new one instead.
+     */
+    public function destroy(string $id): JsonResponse|Response
+    {
+        $menu = $this->query()->findOrFail($id);
+
+        $count = $menu->bookings()->count();
+        if ($count > 0) {
+            throw ValidationException::withMessages([
+                'menu' => "This menu is used by {$count} booking(s) and can not be deleted.",
+            ]);
+        }
+
+        $menu->delete();
+
+        return response()->noContent();
     }
 }

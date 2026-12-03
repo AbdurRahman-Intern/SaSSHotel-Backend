@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\BookingPayment;
 use App\Models\Hall;
 use App\Services\BookingService;
+use App\Services\RequisitionService;
 use App\Support\Tenancy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -18,11 +19,13 @@ use Illuminate\Validation\Rule;
  * Extra rules compared with the plain CRUD:
  *   - the server generates `reference` (BK-2026-001)
  *   - a hall cannot be double-booked for the same date + shift
- *   - creating/updating a booking NEVER touches warehouse stock
+ *   - creating/updating a booking takes its menu items out of the warehouse automatically (RequisitionService::sync):
+ *     menu recipe x guests. Not enough stock = the booking is still saved and the shortages are returned in `requisition`.
+ *   - cancelling or deleting a booking puts its items back into the warehouse
  */
 class BookingController extends TenantCrudController
 {
-    public function __construct(private BookingService $bookings) {}
+    public function __construct(private BookingService $bookings, private RequisitionService $requisitions) {}
 
     protected function modelClass(): string { return Booking::class; }
     protected function resourceClass(): string { return BookingResource::class; }
@@ -119,6 +122,8 @@ protected function rules(?string $id): array
 
         // Transaction: the reference lookup and the insert happen together.
         $booking = $this->bookings->transaction(function () use ($validated) {
+            // 1) not in the past, 2) the hall must be free for that date + shift
+            $this->bookings->assertDateNotPast($validated['eventDate']);
             $this->bookings->assertHallFree($validated['hallName'], $validated['eventDate'], $validated['shift']);
 
             $booking = new Booking($this->toColumns($validated));
@@ -128,7 +133,11 @@ protected function rules(?string $id): array
             return $booking;
         });
 
-        return (new BookingResource($booking->fresh('payments')))->response()->setStatusCode(201);
+        // Take the menu items out of the warehouse (all or nothing). `requisition` tells the frontend what happened.
+        $requisition = $this->requisitions->sync($booking->fresh());
+
+        // NOTE: ->additional() would wrap the booking in {data: ...}; merge into the flat JSON instead so `id` stays top-level.
+        return response()->json(array_merge((new BookingResource($booking->fresh('payments')))->resolve(), ['requisition' => $requisition]), 201);
     }
 
     /** PATCH /api/bookings/{id} - re-checks the hall when date/shift/hall changed. */
@@ -139,9 +148,30 @@ protected function rules(?string $id): array
         $hall = $request->input('hallName', $booking->hall_name);
         $date = $request->input('eventDate', $booking->event_date->toDateString());
         $shift = $request->input('shift', $booking->shift);
-        $this->bookings->assertHallFree($hall, $date, $shift, $booking->id);
 
-        return parent::update($request, $id);
+        // A past date is refused only when the date is being CHANGED (an old booking can still be edited).
+        if ($date !== $booking->event_date->toDateString()) {
+            $this->bookings->assertDateNotPast($date);
+        }
+        // A cancelled booking does not hold the hall, so it is not checked.
+        if (($request->input('status', $booking->status)) !== 'cancelled') {
+            $this->bookings->assertHallFree($hall, $date, $shift, $booking->id);
+        }
+
+        $resource = parent::update($request, $id);
+
+        // Guests / menu / status may have changed: make the warehouse match again.
+        $requisition = $this->requisitions->sync(Booking::findOrFail($id));
+
+        return response()->json(array_merge($resource->resolve(), ['requisition' => $requisition]));
+    }
+
+    /** DELETE /api/bookings/{id} - the booking's items go back into the warehouse first. */
+    public function destroy(string $id): \Illuminate\Http\JsonResponse|\Illuminate\Http\Response
+    {
+        $this->requisitions->release(Booking::findOrFail($id));
+
+        return parent::destroy($id);
     }
 
     /** POST /api/bookings/{id}/payments  { date, amount } -> returns the updated booking */
@@ -165,6 +195,7 @@ protected function rules(?string $id): array
     {
         $booking = Booking::with('payments')->findOrFail($id);
         $booking->update(['status' => 'cancelled']);
+        $this->requisitions->release($booking); // the food will not be served: put the items back
         // TODO: decide the refund policy for money already received.
 
         return new BookingResource($booking);

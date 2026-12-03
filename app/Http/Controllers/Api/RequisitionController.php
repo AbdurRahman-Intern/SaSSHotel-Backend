@@ -22,9 +22,9 @@ class RequisitionController extends Controller
 
     public function issue(string $id)
     {
-        $count = $this->requisitions->issue(Booking::findOrFail($id));
-        // TODO: prevent issuing the same booking twice (e.g. check for existing 'out' movements with this booking_id).
+        // sync() is safe to repeat: the same booking can never be issued twice.
+        $result = $this->requisitions->sync(Booking::findOrFail($id));
 
-        return response()->json(['issued' => $count]);
+        return response()->json(['issued' => $result['status'] === 'issued' ? 1 : 0, 'requisition' => $result]);
     }
 }
