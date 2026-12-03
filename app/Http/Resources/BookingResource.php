@@ -23,6 +23,7 @@ class BookingResource extends JsonResource
             'eventDate' => $this->event_date?->toDateString(),
             'shift' => $this->shift,
             'guestCount' => $this->guest_count,
+            'actualGuestCount' => $this->actual_guest_count,
             'hallName' => $this->hall_name,
             'menuId' => $this->menu_id,
             'foodPricePerPerson' => $this->food_price_per_person,

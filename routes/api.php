@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\RequisitionController;
 use App\Http\Controllers\Api\SalaryPaymentController;
 use App\Http\Controllers\Api\StockMovementController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\HawalaController;
 
 /*
 |--------------------------------------------------------------------------
@@ -80,9 +81,50 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/bookings/{id}/payments', [BookingController::class, 'addPayment']);
         Route::post('/bookings/{id}/cancel', [BookingController::class, 'cancel']);
         Route::get('/bookings/{id}/requisition', [RequisitionController::class, 'preview']);
-        Route::post('/bookings/{id}/requisition/issue', [RequisitionController::class, 'issue']);
+        // Route::post('/bookings/{id}/requisition/issue', [RequisitionController::class, 'issue']);
         Route::apiResource('halls', HallController::class);
         Route::apiResource('menus', MenuController::class);
+
+        // Howala
+
+    // Get meat and vegetable formulas
+    Route::get(
+        '/menus/{menuId}/fresh-recipes',
+        [HawalaController::class, 'recipes']
+    );
+
+    // Save standard meat and vegetable formulas
+    Route::put(
+        '/menus/{menuId}/fresh-recipes',
+        [HawalaController::class, 'saveRecipes']
+    );
+
+    // Get all Hawalas belonging to a booking
+    Route::get(
+        '/bookings/{bookingId}/hawalas',
+        [HawalaController::class, 'index']
+    );
+
+    Route::post('/bookings/{bookingId}/hawalas/extra', [HawalaController::class, 'addExtra']);
+    Route::get('/bookings/{bookingId}/hawalas/report', [HawalaController::class, 'report']);
+
+        // Preview calculated Hawala
+    Route::get(
+        '/bookings/{bookingId}/hawalas/{type}/preview',
+        [HawalaController::class, 'preview']
+    );
+
+    // Confirm Hawala and calculate costs
+    Route::post(
+        '/bookings/{bookingId}/hawalas/confirm',
+        [HawalaController::class, 'confirm']
+    );
+    //
+    Route::get(
+    '/bookings/{bookingId}/hawalas/details',
+    [HawalaController::class, 'bookingHawalas']
+    );
+
 
         // Inventory (warehouse)
         Route::apiResource('inventory-items', InventoryItemController::class);
