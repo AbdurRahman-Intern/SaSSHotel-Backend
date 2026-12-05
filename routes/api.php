@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\ExportController;
 use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\EmployeeController;
@@ -20,6 +23,7 @@ use App\Http\Controllers\Api\PlatformSettingsController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\RequisitionController;
 use App\Http\Controllers\Api\SalaryPaymentController;
+use App\Http\Controllers\Api\StaffController;
 use App\Http\Controllers\Api\StockMovementController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\HawalaController;
@@ -45,6 +49,9 @@ use App\Http\Controllers\Api\HawalaController;
 // ---------- PUBLIC ----------
 // throttle:10,1 = max 10 login attempts per minute per IP (slows down password guessing).
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
+Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1');
+Route::get('/public/platform', [AuthController::class, 'publicInfo']); // platform name for the login page
 
 // ---------- LOGGED-IN USERS (any role) ----------
 Route::middleware('auth:sanctum')->group(function () {
@@ -70,80 +77,78 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::patch('/platform/settings', [PlatformSettingsController::class, 'update']);
     });
 
-    // ---------- HOTEL OWNER ONLY (and hotel not suspended) ----------
-    Route::middleware(['role:hotel_owner', 'hotel.active'])->group(function () {
-        Route::get('/dashboard', DashboardController::class);
+    // ---------- HOTEL OWNER + HOTEL STAFF (and hotel not suspended) ----------
+    // The owner may do everything. A staff user (max 3 per hotel, created by the owner) may only use the modules
+    // he has a permission for: `module:bookings` = GET needs bookings.view, other methods need bookings.manage.
+    Route::middleware(['role:hotel_owner,hotel_staff', 'hotel.active'])->group(function () {
+        // Hotel settings: everybody may READ (name, currency); only the owner changes them.
         Route::get('/my-hotel', [OwnHotelController::class, 'show']);
-        Route::patch('/my-hotel', [OwnHotelController::class, 'update']);
 
-        // Bookings
-        Route::apiResource('bookings', BookingController::class);
-        Route::post('/bookings/{id}/payments', [BookingController::class, 'addPayment']);
-        Route::post('/bookings/{id}/cancel', [BookingController::class, 'cancel']);
-        Route::get('/bookings/{id}/requisition', [RequisitionController::class, 'preview']);
-        // Route::post('/bookings/{id}/requisition/issue', [RequisitionController::class, 'issue']);
-        Route::apiResource('halls', HallController::class);
-        Route::apiResource('menus', MenuController::class);
+        // Owner only: settings and the team (spatie permissions).
+        Route::middleware('role:hotel_owner')->group(function () {
+            Route::patch('/my-hotel', [OwnHotelController::class, 'update']);
+            Route::post('/my-hotel/logo', [OwnHotelController::class, 'uploadLogo']);
+            Route::delete('/my-hotel/logo', [OwnHotelController::class, 'deleteLogo']);
 
-        // Howala
+            // Audit log (who changed what), backups of the hotel's data and CSV export of everything.
+            Route::get('/audit-logs', [AuditLogController::class, 'index']);
+            Route::get('/backups', [BackupController::class, 'index']);
+            Route::post('/backups', [BackupController::class, 'store'])->middleware('throttle:6,1');
+            Route::get('/backups/{id}/download', [BackupController::class, 'download']);
+            Route::delete('/backups/{id}', [BackupController::class, 'destroy']);
+            Route::get('/export', [ExportController::class, 'all'])->middleware('throttle:10,1');
+            Route::get('/export/{dataset}', [ExportController::class, 'one'])->middleware('throttle:30,1');
+            Route::get('/staff/permissions', [StaffController::class, 'permissions']);
+            Route::apiResource('staff', StaffController::class)->except(['show']);
+        });
 
-    // Get meat and vegetable formulas
-    Route::get(
-        '/menus/{menuId}/fresh-recipes',
-        [HawalaController::class, 'recipes']
-    );
+        Route::get('/dashboard', DashboardController::class)->middleware('module:dashboard');
 
-    // Save standard meat and vegetable formulas
-    Route::put(
-        '/menus/{menuId}/fresh-recipes',
-        [HawalaController::class, 'saveRecipes']
-    );
+        // Bookings (+ hawala, requisition, completion, profit of one event)
+        Route::middleware('module:bookings')->group(function () {
+            Route::apiResource('bookings', BookingController::class);
+            Route::post('/bookings/{id}/payments', [BookingController::class, 'addPayment']);
+            Route::post('/bookings/{id}/cancel', [BookingController::class, 'cancel']);
+            Route::post('/bookings/{id}/complete', [BookingController::class, 'complete']);
+            Route::post('/bookings/{id}/reopen', [BookingController::class, 'reopen']);
+            Route::get('/bookings/{id}/profit-loss', [BookingController::class, 'profitLoss']);
+            Route::get('/bookings/{id}/requisition', [RequisitionController::class, 'preview']);
+            // Route::post('/bookings/{id}/requisition/issue', [RequisitionController::class, 'issue']);
 
-    // Get all Hawalas belonging to a booking
-    Route::get(
-        '/bookings/{bookingId}/hawalas',
-        [HawalaController::class, 'index']
-    );
-
-    Route::post('/bookings/{bookingId}/hawalas/extra', [HawalaController::class, 'addExtra']);
-    Route::get('/bookings/{bookingId}/hawalas/report', [HawalaController::class, 'report']);
-
-        // Preview calculated Hawala
-    Route::get(
-        '/bookings/{bookingId}/hawalas/{type}/preview',
-        [HawalaController::class, 'preview']
-    );
-
-    // Confirm Hawala and calculate costs
-    Route::post(
-        '/bookings/{bookingId}/hawalas/confirm',
-        [HawalaController::class, 'confirm']
-    );
-    //
-    Route::get(
-    '/bookings/{bookingId}/hawalas/details',
-    [HawalaController::class, 'bookingHawalas']
-    );
-
+            // Hawala
+            Route::get('/bookings/{bookingId}/hawalas', [HawalaController::class, 'index']);
+            Route::post('/bookings/{bookingId}/hawalas/extra', [HawalaController::class, 'addExtra']);
+            Route::get('/bookings/{bookingId}/hawalas/report', [HawalaController::class, 'report']);
+            Route::get('/bookings/{bookingId}/hawalas/{type}/preview', [HawalaController::class, 'preview']);
+            Route::post('/bookings/{bookingId}/hawalas/confirm', [HawalaController::class, 'confirm']);
+            Route::get('/bookings/{bookingId}/hawalas/details', [HawalaController::class, 'bookingHawalas']);
+        });
+        Route::apiResource('halls', HallController::class)->middleware('module:halls');
+        Route::apiResource('menus', MenuController::class)->middleware('module:menus');
+        // Standard meat and vegetable formulas of a menu
+        Route::get('/menus/{menuId}/fresh-recipes', [HawalaController::class, 'recipes'])->middleware('module:menus');
+        Route::put('/menus/{menuId}/fresh-recipes', [HawalaController::class, 'saveRecipes'])->middleware('module:menus');
 
         // Inventory (warehouse)
-        Route::apiResource('inventory-items', InventoryItemController::class);
-        Route::get('/stock-movements', [StockMovementController::class, 'index']);
-        Route::post('/stock-movements/in', [StockMovementController::class, 'stockIn']);
-        Route::post('/stock-movements/out', [StockMovementController::class, 'stockOut']);
-        Route::post('/stock-movements/spoilage', [StockMovementController::class, 'spoilage']);
+        Route::middleware('module:inventory')->group(function () {
+            Route::apiResource('inventory-items', InventoryItemController::class);
+            Route::get('/stock-movements', [StockMovementController::class, 'index']);
+            Route::post('/stock-movements/in', [StockMovementController::class, 'stockIn']);
+            Route::post('/stock-movements/out', [StockMovementController::class, 'stockOut']);
+            Route::post('/stock-movements/spoilage', [StockMovementController::class, 'spoilage']);
+        });
 
         // People & money
-        Route::apiResource('employees', EmployeeController::class);
-        Route::apiResource('salary-payments', SalaryPaymentController::class);
-        Route::apiResource('partners', PartnerController::class);
-        Route::post('/partners/{id}/transactions', [PartnerController::class, 'addTransaction']);
-        Route::apiResource('loans', LoanController::class);
-        Route::post('/loans/{id}/repayments', [LoanController::class, 'addRepayment']);
-        Route::apiResource('expenses', ExpenseController::class);
-        Route::apiResource('external-income', ExternalIncomeController::class)->parameters(['external-income' => 'id']);
+        Route::apiResource('employees', EmployeeController::class)->middleware('module:employees');
+        Route::apiResource('salary-payments', SalaryPaymentController::class)->middleware('module:salaries');
+        Route::apiResource('partners', PartnerController::class)->middleware('module:partners');
+        Route::post('/partners/{id}/transactions', [PartnerController::class, 'addTransaction'])->middleware('module:partners');
+        Route::apiResource('loans', LoanController::class)->middleware('module:loans');
+        Route::post('/loans/{id}/repayments', [LoanController::class, 'addRepayment'])->middleware('module:loans');
+        Route::apiResource('expenses', ExpenseController::class)->middleware('module:expenses');
+        Route::apiResource('external-income', ExternalIncomeController::class)->parameters(['external-income' => 'id'])->middleware('module:income');
 
-        // Reports (stub)
-        Route::get('/reports/profit-loss', [ReportController::class, 'profitLoss']);
+        // Reports
+        Route::get('/reports/profit-loss', [ReportController::class, 'profitLoss'])->middleware('module:reports');
     });
 });

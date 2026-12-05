@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\Schema;
 |     by a foreign key must be created BEFORE the table that references it.
 |
 | THIS FILE: the subscription plans (starter / professional / enterprise).
-| Plans are labels only in the prototype; there is no billing engine yet (TODO later).
+| Billing is CASH for now: the Super Admin receives the cash and sets the hotel's `subscription_ends_at`.
 */
 
 return new class extends Migration

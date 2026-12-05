@@ -33,12 +33,12 @@ class PlatformSetting extends Model
      * The API uses these exact (camelCase) names, so the React form fields match them one to one.
      */
     public const DEFAULTS = [
-        'platformName' => 'Hotel SaaS',   // shown in e-mails and the login page (TODO: use it there)
+        'platformName' => 'Hotel SaaS',   // shown on the login page (GET /api/public/platform) and in e-mails
         'supportEmail' => '',             // where hotel owners can ask for help
         'supportPhone' => '',
         'defaultCurrency' => 'AFN',       // pre-selected currency on the "register hotel" form
         'defaultPlanId' => 'starter',     // pre-selected plan on the "register hotel" form
-        'trialDays' => 14,                // free trial length for new hotels (TODO: enforce when billing exists)
+        'trialDays' => 14,                // free trial length in days: a new hotel gets subscription_ends_at = today + trialDays
     ];
 
     /**

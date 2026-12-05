@@ -18,29 +18,48 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Booking extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return trim(($this->reference ?? '') . ' - ' . $this->client_name, ' -'); }
 
     // `reference` is NOT fillable: the server generates it (BookingController / BookingService).
     protected $fillable = [
         'client_name', 'client_phone', 'event_type', 'event_date', 'shift', 'guest_count', 'hall_name',
         'menu_id', 'food_price_per_person', 'photography_price', 'decoration_price', 'service_charge',
-        'other_charges', 'discount', 'advance_paid', 'status', 'notes','actual_guest_count',
+        'other_charges', 'discount', 'advance_paid', 'status', 'notes','actual_guest_count', 'vendor_name', 'refund_amount', 'cancel_reason',
     ];
 
     protected function casts(): array
     {
         return [
             'event_date' => 'date',
+            'completed_at' => 'datetime',
             'guest_count' => 'integer',
             'actual_guest_count' => 'integer',
             'food_price_per_person' => 'float', 'photography_price' => 'float', 'decoration_price' => 'float',
-            'service_charge' => 'float', 'other_charges' => 'float', 'discount' => 'float', 'advance_paid' => 'float',
+            'service_charge' => 'float', 'other_charges' => 'float', 'discount' => 'float', 'advance_paid' => 'float', 'refund_amount' => 'float',
         ];
     }
 
     public function payments(): HasMany
     {
         return $this->hasMany(BookingPayment::class);
+    }
+
+    /** The "Extra exchanges" of the event (hall rent, other charges ...). Money in. */
+    public function extras(): HasMany
+    {
+        return $this->hasMany(BookingExtra::class)->orderBy('position');
+    }
+
+    public function serviceShares(): HasMany
+    {
+        return $this->hasMany(ServiceChargeShare::class);
+    }
+
+    public function isCompleted(): bool
+    {
+        return $this->status === 'completed';
     }
 
     public function menu(): BelongsTo

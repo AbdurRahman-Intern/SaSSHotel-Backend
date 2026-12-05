@@ -40,10 +40,65 @@ class AuthController extends Controller
             ], 403);
         }
 
+        if ($user->tenant_id && $user->hotel?->subscription_ends_at?->isBefore(today())) {
+            return response()->json([
+                'message' => 'The subscription of this hotel has ended. Contact the platform administrator.',
+                'code' => 'subscription_expired',
+            ], 402);
+        }
+
+        // The audit log needs to know who is acting, so sign this request in before recording the login.
+        \Illuminate\Support\Facades\Auth::setUser($user);
+        \App\Models\AuditLog::record('login', 'Signed in');
+
         return response()->json([
             'token' => $user->createToken('react-app')->plainTextToken,
             'user' => new UserResource($user),
         ]);
+    }
+
+    /** POST /api/auth/forgot-password { email } -> always 200 (does not reveal whether the e-mail exists) */
+    public function forgotPassword(Request $request)
+    {
+        $data = $request->validate(['email' => ['required', 'email']]);
+        try {
+            \Illuminate\Support\Facades\Password::sendResetLink($data);
+        } catch (\Throwable $e) {
+            report($e); // mail not configured: the Super Admin can still reset the password by hand
+        }
+
+        return response()->json(['message' => 'If this e-mail exists, a reset link was sent.']);
+    }
+
+    /** POST /api/auth/reset-password { email, token, password, passwordConfirmation } */
+    public function resetPassword(Request $request)
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'], 'token' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8', 'max:100', 'same:passwordConfirmation'], 'passwordConfirmation' => ['required', 'string'],
+        ]);
+
+        $status = \Illuminate\Support\Facades\Password::reset(
+            ['email' => $data['email'], 'password' => $data['password'], 'password_confirmation' => $data['passwordConfirmation'], 'token' => $data['token']],
+            function (User $user, string $password) {
+                $user->password = $password;
+                $user->save();
+                $user->tokens()->delete();
+            }
+        );
+        if ($status !== \Illuminate\Support\Facades\Password::PASSWORD_RESET) {
+            throw ValidationException::withMessages(['email' => 'This reset link is invalid or has expired.']);
+        }
+
+        return response()->json(['message' => 'Password changed.']);
+    }
+
+    /** GET /api/public/platform (no login) - what the login page shows */
+    public function publicInfo()
+    {
+        $s = \App\Models\PlatformSetting::all_();
+
+        return response()->json(['platformName' => $s['platformName'], 'supportEmail' => $s['supportEmail'], 'supportPhone' => $s['supportPhone']]);
     }
 
     /** GET /api/auth/me */

@@ -10,7 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** Loan  -  money borrowed by the hotel ('borrowed') or lent to someone ('lent'). */
 class Loan extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return (string) ('Loan #' . $this->getKey()); }
 
     protected $fillable = ['type', 'party', 'amount', 'issue_date', 'due_date', 'notes'];
 

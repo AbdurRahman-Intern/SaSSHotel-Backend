@@ -10,11 +10,11 @@ class ActivityLog extends Model
 {
     use HasUlids;
 
-    protected $fillable = ['message'];
+    protected $fillable = ['message', 'user_id'];
 
     /** Shortcut: ActivityLog::record('Hotel suspended: Palace'); */
     public static function record(string $message): self
     {
-        return static::create(['message' => $message]);
+        return static::create(['message' => $message, 'user_id' => \Illuminate\Support\Facades\Auth::id()]);
     }
 }

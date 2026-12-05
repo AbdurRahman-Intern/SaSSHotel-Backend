@@ -14,16 +14,19 @@ use App\Models\StockMovement;
  *
  * Every number the owner sees on the Profit & Loss page is built here, with the rows behind it.
  *
- *   FOR EACH BOOKING (event in the period):
- *       booking value                 what the client pays (guests x food price + photography + ... - discount)
- *     - food served from stock        the menu items for its guests, at the stock price (BookingCostService)
- *     = what remains of the booking   (the booking's profit; negative = a loss on that booking)
+ *   FOR EACH EVENT (booking in the period), on its own:
+ *       total event revenue            what the client pays minus the photographer's/videographer's share (50/50 by default)
+ *     + extra exchanges                hall rent, other miscellaneous charges added to the event
+ *     - total event expenses           food from stock (+ fresh/other hawala costs) + the service charge paid to the staff
+ *     = profit of the event            (negative = a loss on that event)
  *
- *   BOOKINGS PROFIT = the sum of "what remains" over all bookings
- *   NET PROFIT      = BOOKINGS PROFIT + external income - expenses - salaries paid     (negative = LOSS)
+ *   NET PROFIT = SUM(event profits) - OFFICE EXPENSES      (negative = LOSS)
+ *   i.e. (Total event revenue + Extra exchanges) - Total event expenses - Office expenses.
+ *   Office expenses = the expenses the owner typed (rent, electricity ...) + base salaries paid (salary without the
+ *   service charge, which is already an event expense). Money from outside sources (external income) is shown as its
+ *   own line and added at the end; it is 0 when the owner does not use it.
  *
- * Buying stock is NOT a cost by itself: the money is in the warehouse. It becomes a cost when the items
- * are served at a booking (that is the "food served" above). Stock bought is only shown as information.
+ * Buying stock is NOT a cost by itself: it becomes a cost when the items are served at an event.
  * Same rules as DashboardService, so the dashboard and this report always agree.
  * Not counted: partner withdrawals, loan repayments and spoilage.
  *
@@ -31,7 +34,7 @@ use App\Models\StockMovement;
  */
 class ProfitLossService
 {
-    public function __construct(private BookingCostService $foodCosts) {}
+    public function __construct(private EventProfitService $events) {}
 
     /**
      * @param  int       $year   e.g. 2026
@@ -42,29 +45,39 @@ class ProfitLossService
         $in = fn (string $ym) => $month === null ? str_starts_with($ym, (string) $year) : $ym === sprintf('%d-%02d', $year, $month);
 
         // ---- BOOKINGS: value, food served from stock, what remains -------------------------------------
-        $bookings = Booking::with('payments')
+        $bookings = Booking::with(['payments', 'extras'])
             ->whereIn('status', ['pending', 'confirmed', 'completed'])
             ->get()
             ->filter(fn (Booking $b) => $in($b->event_date->format('Y-m')))
             ->sortBy(fn (Booking $b) => $b->event_date->toDateString())
             ->values();
-        $food = $this->foodCosts->forBookings($bookings);
+        $events = $this->events->forBookings($bookings);
 
-        $bookingRows = $bookings->map(function (Booking $b) use ($food) {
-            $cost = $food[$b->id];
-            $value = $this->money($b->total());
+        $bookingRows = $bookings->map(function (Booking $b) use ($events) {
+            $e = $events[$b->id];
 
             return [
                 'reference' => $b->reference,
                 'clientName' => $b->client_name,
                 'eventDate' => $b->event_date->toDateString(),
+                'status' => $b->status,
+                'completed' => $b->status === 'completed',
                 'guests' => $b->guest_count,
-                'bookedTotal' => $value,
+                'bookedTotal' => $e['clientTotal'],       // what the client pays
+                'vendorShare' => $e['vendorShare'],       // photography/videography money that belongs to the vendor
+                'vendorName' => $e['vendorName'],
+                'revenue' => $e['revenue'],               // total event revenue (hotel's part)
+                'extras' => $e['extras'],                 // extra exchanges: hall rent, other charges ...
+                'extrasTotal' => $e['extrasTotal'],
                 'received' => $this->money($b->received()),
-                'foodCost' => $this->money($cost['cost']),     // items served from stock, at stock price
-                'foodIssued' => $cost['issued'],                // false = still an estimate (stock not issued yet)
-                'foodItems' => $cost['items'],
-                'remaining' => $this->money($value - $cost['cost']), // what remains of this booking = its profit
+                'foodCost' => $e['foodCost'],             // items served from stock, at stock price
+                'foodIssued' => $e['foodIssued'],         // false = still an estimate (stock not issued yet)
+                'foodItems' => $e['foodItems'],
+                'serviceCharge' => $e['serviceCharge'],   // paid to the staff
+                'serviceShares' => $e['serviceShares'],
+                'eventExpenses' => $e['expenses'],        // total event expenses
+                'profit' => $e['profit'],                 // profit of this event
+                'remaining' => $e['profit'],              // old name of `profit`, kept for the existing screens
             ];
         })->values();
 
@@ -90,7 +103,8 @@ class ProfitLossService
         $salaries = $salaryRows->groupBy('employee_id')->map(fn ($rows, $employeeId) => [
             'employee' => $names[$employeeId] ?? '-',
             'months' => $rows->count(),
-            'amount' => $this->money($rows->sum(fn (SalaryPayment $p) => $p->net())),
+            // Base salary only: the service charge part is already an event expense (no double counting).
+            'amount' => $this->money($rows->sum(fn (SalaryPayment $p) => $p->baseNet())),
         ])->sortByDesc('amount')->values();
 
         // ---- COSTS: stock purchases (stock-in) ----------------------------------------------------
@@ -107,29 +121,41 @@ class ProfitLossService
         })->sortByDesc('amount')->values();
 
         // ---- TOTALS -------------------------------------------------------------------------------
-        $bookingRevenue = $this->money($bookingRows->sum('bookedTotal'));
+        $clientTotal = $this->money($bookingRows->sum('bookedTotal'));
+        $vendorShare = $this->money($bookingRows->sum('vendorShare'));
+        $eventRevenue = $this->money($bookingRows->sum('revenue'));
+        $extrasTotal = $this->money($bookingRows->sum('extrasTotal'));
         $foodCost = $this->money($bookingRows->sum('foodCost'));
-        $bookingsProfit = $this->money($bookingRevenue - $foodCost);   // sum of "what remains" of every booking
+        $serviceCharge = $this->money($bookingRows->sum('serviceCharge'));
+        $eventExpenses = $this->money($bookingRows->sum('eventExpenses'));
+        $eventsProfit = $this->money($eventRevenue + $extrasTotal - $eventExpenses);   // = sum of the event profits
         $externalIncome = $this->money($externalRows->sum('amount'));
         $expenses = $this->money($expenseRows->sum('amount'));
         $salaryTotal = $this->money($salaries->sum('amount'));
+        $officeExpenses = $this->money($expenses + $salaryTotal);
         $stockTotal = $this->money($stockByItem->sum('amount'));       // information only, NOT a cost
-        $costs = $this->money($expenses + $salaryTotal);               // costs besides the food served
-        $profit = $this->money($bookingsProfit + $externalIncome - $costs);
+        $profit = $this->money($eventsProfit - $officeExpenses + $externalIncome);
 
         return [
             'period' => $month === null ? 'year' : 'month',
             'year' => $year,
             'month' => $month,
             'totals' => [
-                'bookingRevenue' => $bookingRevenue,   // booking values (what the clients pay)
+                'bookingRevenue' => $clientTotal,      // what the clients pay (before the vendor's share)
+                'vendorShare' => $vendorShare,         // photographer / videographer part (not the hotel's money)
+                'eventRevenue' => $eventRevenue,       // total event revenue = clients pay - vendor share
+                'extras' => $extrasTotal,              // extra exchanges (hall rent, other charges ...)
                 'foodCost' => $foodCost,               // items served from stock, at stock price
-                'bookingsProfit' => $bookingsProfit,   // = revenue - food = sum of what remains of each booking
+                'serviceCharge' => $serviceCharge,     // service charge paid to the staff
+                'eventExpenses' => $eventExpenses,     // total event expenses = food + service charge
+                'eventsProfit' => $eventsProfit,       // (event revenue + extras) - event expenses
+                'bookingsProfit' => $eventsProfit,     // old name of `eventsProfit`
                 'externalIncome' => $externalIncome,
-                'expenses' => $expenses,
-                'salaries' => $salaryTotal,
-                'costs' => $costs,                     // expenses + salaries
-                'profit' => $profit,                   // bookingsProfit + external - expenses - salaries. Negative = loss
+                'expenses' => $expenses,               // office expenses typed by the owner
+                'salaries' => $salaryTotal,            // base salaries paid
+                'officeExpenses' => $officeExpenses,   // expenses + salaries
+                'costs' => $officeExpenses,
+                'profit' => $profit,                   // eventsProfit - office expenses (+ external income). Negative = loss
                 'isLoss' => $profit < 0,
                 'stockPurchased' => $stockTotal,       // information: stock bought in the period (not a cost until served)
                 // Cash side, information only: money received so far / still to collect on these bookings.

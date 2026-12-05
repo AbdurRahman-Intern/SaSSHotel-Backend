@@ -6,3 +6,6 @@ use Illuminate\Support\Facades\Artisan;
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+// Nightly backup of every hotel (needs the Laravel scheduler: * * * * * php artisan schedule:run).
+Illuminate\Support\Facades\Schedule::command('hotel:backup')->dailyAt('02:00')->withoutOverlapping();

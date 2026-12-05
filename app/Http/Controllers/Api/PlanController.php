@@ -24,7 +24,8 @@ use Illuminate\Validation\ValidationException;
  * Who may call which route is decided in routes/api.php (the `role:super_admin` group), not here.
  * Plans are global data (no tenant), so this controller does not use BelongsToTenant.
  *
- * TODO (when billing exists): enforce `max_users` when a hotel owner adds users, and charge `price_monthly`.
+ * `max_users` is enforced when the owner adds staff (StaffController::limit: owner + staff <= max_users).
+ * Billing is CASH for now: the Super Admin receives `price_monthly` in cash and extends the hotel's `subscriptionEndsAt`.
  */
 class PlanController extends Controller
 {

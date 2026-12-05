@@ -10,7 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** Partner  -  a business partner with an account (contributions, profit shares, withdrawals). */
 class Partner extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return (string) ($this->full_name); }
 
     protected $fillable = ['full_name', 'phone', 'email', 'address', 'investment', 'share_percent', 'start_date', 'status', 'notes'];
 

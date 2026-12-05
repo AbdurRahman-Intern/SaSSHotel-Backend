@@ -35,6 +35,8 @@ class HotelController extends Controller
             'currency' => ['required', 'string', 'size:3'],
             'status' => ['sometimes', Rule::in(['active', 'suspended'])],
             'contactEmail' => ['nullable', 'email'],
+            // last day the hotel may use the system (cash subscription). null = no end date.
+            'subscriptionEndsAt' => ['sometimes', 'nullable', 'date'],
         ];
     }
 
@@ -56,7 +58,8 @@ class HotelController extends Controller
      * `ownerPassword` is optional. When it is missing, the server generates a random 12-character password
      * and returns it ONCE as `temporaryPassword` in the response. The Super Admin must hand it to the owner
      * (it is never stored in readable form and can not be shown again).
-     * TODO (later): replace this with an invitation e-mail containing a "set your password" link.
+     * Besides that, a "set your password" e-mail is sent to the owner when mail is configured (`inviteSent` tells if it worked).
+     * The new hotel starts a FREE TRIAL: subscription_ends_at = today + platform setting `trialDays`.
      */
     public function store(Request $request)
     {
@@ -82,6 +85,7 @@ class HotelController extends Controller
                 'registered_at' => now()->toDateString(),
                 'currency' => strtoupper($data['currency']),
                 'contact_email' => $data['contactEmail'] ?? $data['ownerEmail'],
+                'subscription_ends_at' => now()->addDays((int) \App\Models\PlatformSetting::all_()['trialDays'])->toDateString(),
             ]);
 
             User::create([
@@ -102,6 +106,12 @@ class HotelController extends Controller
         if ($generated) {
             $json['temporaryPassword'] = $password;
         }
+        $json['inviteSent'] = false;
+        try {
+            $json['inviteSent'] = \Illuminate\Support\Facades\Password::sendResetLink(['email' => $data['ownerEmail']]) === \Illuminate\Support\Facades\Password::RESET_LINK_SENT;
+        } catch (\Throwable $e) {
+            report($e); // mail is not configured yet: the Super Admin gives the owner the password by hand
+        }
 
         return response()->json($json, Response::HTTP_CREATED);
     }
@@ -112,13 +122,14 @@ class HotelController extends Controller
         $hotel = Hotel::findOrFail($id);
 
         $data = $request->validate(collect($this->rules($id))
-            ->except('ownerEmail') // changing the login e-mail is a separate feature (TODO)
+            ->except('ownerEmail') // the owner's login e-mail is changed with PATCH /hotels/{id}/owner (HotelOwnerController)
             ->map(fn ($r) => array_merge(['sometimes'], array_values(array_diff((array) $r, ['required']))))
             ->all());
 
         $map = [
             'name' => 'name', 'ownerName' => 'owner_name', 'phone' => 'phone', 'address' => 'address',
             'planId' => 'plan_id', 'currency' => 'currency', 'status' => 'status', 'contactEmail' => 'contact_email',
+            'subscriptionEndsAt' => 'subscription_ends_at',
         ];
         $changes = [];
         foreach ($map as $input => $column) {
@@ -133,6 +144,9 @@ class HotelController extends Controller
             User::where('tenant_id', $hotel->id)->where('email', $hotel->owner_email)->update(['name' => $changes['owner_name']]);
         }
 
+        if (array_key_exists('subscription_ends_at', $changes)) {
+            ActivityLog::record("Subscription of {$hotel->name} set to " . ($changes['subscription_ends_at'] ?? 'no end date') . ' (cash payment)');
+        }
         if (($changes['status'] ?? null) === 'suspended') {
             ActivityLog::record("Hotel suspended: {$hotel->name}");
         }
@@ -149,7 +163,7 @@ class HotelController extends Controller
      *
      * SAFETY: only a SUSPENDED hotel can be deleted. That forces a deliberate two-step: suspend first, delete after.
      * It also means nobody is logged in and working while their data disappears.
-     * TODO (recommended before real customers): soft deletes or an export/backup of the hotel before deleting.
+     * Before anything is removed a last backup file is made (kind `before_delete`, never pruned) so the data can be recovered by hand.
      */
     public function destroy(string $id)
     {
@@ -159,7 +173,11 @@ class HotelController extends Controller
             throw ValidationException::withMessages(['hotel' => 'Suspend the hotel before deleting it.']);
         }
 
+        app(\App\Services\BackupService::class)->create($hotel, 'before_delete', request()->user()?->id);
+
         DB::transaction(function () use ($hotel) {
+            // This table is linked with RESTRICT, so it is emptied first (the backup above keeps a copy).
+            DB::table('hawala_additions')->where('tenant_id', $hotel->id)->delete();
             foreach ($hotel->users as $user) {
                 $user->tokens()->delete(); // log the person out everywhere
                 $user->delete();

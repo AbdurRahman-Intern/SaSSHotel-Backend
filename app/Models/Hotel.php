@@ -19,12 +19,12 @@ class Hotel extends Model
 
     protected $fillable = [
         'name', 'slug', 'owner_name', 'owner_email', 'phone', 'address', 'logo_url',
-        'status', 'plan_id', 'registered_at', 'currency', 'date_format', 'contact_email',
+        'status', 'plan_id', 'registered_at', 'currency', 'date_format', 'contact_email', 'service_charge_percent', 'vendor_share_percent', 'subscription_ends_at',
     ];
 
     protected function casts(): array
     {
-        return ['registered_at' => 'date'];
+        return ['registered_at' => 'date', 'subscription_ends_at' => 'date'];
     }
 
     public function plan(): BelongsTo

@@ -10,7 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** InventoryItem  -  a warehouse item with its CURRENT quantity (changed only by StockService). */
 class InventoryItem extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return (string) ($this->name); }
 
     // quantity / spoiled_quantity are NOT fillable: only StockService may change them.
     protected $fillable = ['name', 'category', 'unit', 'min_quantity', 'unit_cost'];

@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use Spatie\Permission\Traits\HasRoles;
 
 /**
  * User  -  a person who can log in (Super Admin or Hotel Owner).
@@ -18,7 +19,13 @@ use Laravel\Sanctum\HasApiTokens;
  */
 class User extends Authenticatable
 {
-    use HasApiTokens, Notifiable;
+    use HasApiTokens, HasRoles, Notifiable;
+
+    /** Spatie guard the permissions are stored under (API tokens are checked through Sanctum, permissions are guard 'web'). */
+    protected string $guard_name = 'web';
+
+    /** @var list<string>|null */
+    private ?array $permissionCache = null;
 
     /** Columns that may be mass-assigned (User::create([...])). */
     protected $fillable = ['name', 'email', 'password', 'role', 'tenant_id'];
@@ -38,6 +45,41 @@ class User extends Authenticatable
     public function hotel(): BelongsTo
     {
         return $this->belongsTo(Hotel::class, 'tenant_id');
+    }
+
+    public function isOwner(): bool
+    {
+        return $this->role === 'hotel_owner';
+    }
+
+    public function isStaff(): bool
+    {
+        return $this->role === 'hotel_staff';
+    }
+
+    /** Owner: always yes. Staff: needs the Spatie permission ("bookings.view" / "bookings.manage"; manage includes view). */
+    public function canModule(string $module, string $level): bool
+    {
+        if ($this->isOwner()) {
+            return true;
+        }
+        if (! $this->isStaff()) {
+            return false;
+        }
+        $names = $level === 'view' ? ["$module.view", "$module.manage"] : ["$module.manage"];
+
+        return count(array_intersect($names, $this->permissionNames())) > 0;
+    }
+
+    /** @return list<string> permission names for the UI (the owner gets all of them) */
+    public function permissionNames(): array
+    {
+        if ($this->isOwner()) {
+            return \App\Support\Permissions::all();
+        }
+
+        // Cached per request: it is asked on every guarded route.
+        return $this->isStaff() ? ($this->permissionCache ??= $this->getAllPermissions()->pluck('name')->values()->all()) : [];
     }
 
     public function isSuperAdmin(): bool

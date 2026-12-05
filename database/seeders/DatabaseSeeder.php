@@ -9,7 +9,11 @@ use App\Models\Expense;
 use App\Models\Hall;
 use App\Models\Hotel;
 use App\Models\InventoryItem;
+use App\Models\Loan;
 use App\Models\Menu;
+use App\Models\Partner;
+use App\Models\SalaryPayment;
+use App\Models\StockMovement;
 use App\Models\Plan;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -64,9 +68,6 @@ class DatabaseSeeder extends Seeder
         foreach ([$royal, $kabul] as $hotel) {
             $this->demoData($hotel);
         }
-
-        // TODO (beginner exercise): add more demo rows - partners, loans, salary payments, stock movements.
-        //   Pattern:  Model::create(['tenant_id' => $hotel->id, ...])
 
         Model::reguard();
     }
@@ -126,5 +127,26 @@ class DatabaseSeeder extends Seeder
         $b->tenant_id = $hotel->id;
         $b->reference = 'BK-' . now()->year . '-001';
         $b->save();
+
+        // ---- more demo rows: partners, a loan, a salary payment and stock movements ----
+        // Pattern: set tenant_id yourself (there is no logged-in user in a seeder).
+        $partner = new Partner(['full_name' => 'Hamid Partner', 'phone' => '+93 700 555 666', 'investment' => 5000, 'share_percent' => 30,
+            'start_date' => now()->subMonths(5)->toDateString(), 'status' => 'active']);
+        $partner->tenant_id = $hotel->id;
+        $partner->save();
+        $partner->transactions()->create(['tenant_id' => $hotel->id, 'type' => 'contribution', 'amount' => 5000, 'occurred_on' => now()->subMonths(5)->toDateString(), 'note' => 'Initial investment']);
+
+        $loan = new Loan(['type' => 'borrowed', 'party' => 'Kabul Bank', 'amount' => 2000, 'issue_date' => now()->subMonths(2)->toDateString(), 'due_date' => now()->addMonths(4)->toDateString()]);
+        $loan->tenant_id = $hotel->id;
+        $loan->save();
+
+        $salary = new SalaryPayment(['employee_id' => $emp->id, 'month' => now()->subMonth()->format('Y-m'), 'basic_salary' => 600, 'service_charge' => 0,
+            'advance_deduction' => 0, 'other_deduction' => 0, 'paid_date' => now()->subMonth()->endOfMonth()->toDateString(), 'status' => 'paid']);
+        $salary->tenant_id = $hotel->id;
+        $salary->save();
+
+        $move = new StockMovement(['item_id' => $rice->id, 'type' => 'in', 'quantity' => 500, 'unit_cost' => 2.5, 'moved_on' => now()->subDays(10)->toDateString(), 'supplier' => 'City Wholesale']);
+        $move->tenant_id = $hotel->id;
+        $move->save();
     }
 }

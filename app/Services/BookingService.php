@@ -29,6 +29,17 @@ class BookingService
      *
      * @param  string|null  $ignoreId  the booking being edited (so it doesn't clash with itself)
      */
+    /** An event can only be completed after it has started: not for a future date, not when draft or cancelled. */
+    public function assertCanComplete(Booking $booking): void
+    {
+        if (in_array($booking->status, ['draft', 'cancelled'], true)) {
+            throw ValidationException::withMessages(['status' => 'A draft or cancelled booking can not be completed.']);
+        }
+        if ($booking->event_date->toDateString() > now()->toDateString()) {
+            throw ValidationException::withMessages(['status' => 'The event has not happened yet, so it can not be completed.']);
+        }
+    }
+
     public function assertHallFree(string $hallName, string $date, string $shift, ?string $ignoreId = null): void
     {
         $clash = Booking::query()

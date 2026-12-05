@@ -9,7 +9,9 @@ use Illuminate\Database\Eloquent\Model;
 /** PartnerTransaction  -  contribution / profit_share / withdrawal. A withdrawal is NOT an expense! */
 class PartnerTransaction extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return (string) ($this->type . ' ' . $this->amount); }
 
     protected $fillable = ['partner_id', 'type', 'amount', 'occurred_on', 'note'];
 

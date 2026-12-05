@@ -10,7 +10,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** StockMovement  -  one ledger row (in / out / spoilage). Created by StockService, never edited. */
 class StockMovement extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return (string) ($this->type . ' ' . $this->quantity); }
 
     protected $fillable = ['item_id', 'type', 'quantity', 'unit_cost', 'moved_on', 'supplier', 'reference', 'booking_id', 'notes'];
 

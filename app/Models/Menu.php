@@ -10,7 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** Menu  -  a food menu with a price per person and a recipe (ingredients). */
 class Menu extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return (string) ($this->name); }
 
     protected $fillable = ['name', 'price_per_person'];
 

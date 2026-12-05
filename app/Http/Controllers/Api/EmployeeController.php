@@ -33,6 +33,16 @@ class EmployeeController extends TenantCrudController
             'notes' => ['nullable', 'string'],
         ];
     }
-    // TODO: empty strings arrive as null for "nullable" fields and the columns default to ''.
-    //       If MySQL complains "cannot be null", override prepare() and replace null with ''.
+
+    /** Empty text boxes arrive as null for "nullable" fields, but the text columns do not accept NULL: store '' instead. */
+    protected function prepare(array $data, ?\Illuminate\Database\Eloquent\Model $existing = null): array
+    {
+        foreach (['address', 'id_number', 'emergency_contact', 'notes'] as $column) {
+            if (array_key_exists($column, $data) && $data[$column] === null) {
+                $data[$column] = '';
+            }
+        }
+
+        return $data;
+    }
 }

@@ -10,7 +10,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** Employee  -  a staff member of the hotel. */
 class Employee extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return (string) ($this->full_name); }
 
     protected $fillable = [
         'full_name', 'phone', 'position', 'department', 'employee_type', 'gender', 'salary', 'join_date',

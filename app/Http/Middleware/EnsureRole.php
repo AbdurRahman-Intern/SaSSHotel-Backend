@@ -26,9 +26,9 @@ class EnsureRole
 {
     /**
      * @param  Closure(Request): Response  $next  the next step (usually the controller)
-     * @param  string  $role  'super_admin' or 'hotel_owner'
+     * @param  string  ...$roles  one or more of 'super_admin', 'hotel_owner', 'hotel_staff'  (role:hotel_owner,hotel_staff)
      */
-    public function handle(Request $request, Closure $next, string $role): Response
+    public function handle(Request $request, Closure $next, string ...$roles): Response
     {
         $user = $request->user();
 
@@ -38,7 +38,7 @@ class EnsureRole
         }
 
         // 403 = "I know who you are, but you may not do this."
-        if ($user->role !== $role) {
+        if (! in_array($user->role, $roles, true)) {
             return response()->json(['message' => 'You do not have permission to access this resource.', 'code' => 'forbidden'], 403);
         }
 

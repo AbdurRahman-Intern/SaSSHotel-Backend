@@ -9,7 +9,9 @@ use Illuminate\Database\Eloquent\Model;
 /** ExternalIncome  -  income that is not a booking (parking, recycling ...). */
 class ExternalIncome extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return (string) ($this->source . ' - ' . $this->description); }
 
     protected $table = 'external_income'; // Laravel would guess "external_incomes"
     protected $fillable = ['received_on', 'source', 'description', 'amount', 'received_by', 'notes'];

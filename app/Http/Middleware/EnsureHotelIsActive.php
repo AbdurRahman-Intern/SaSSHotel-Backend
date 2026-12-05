@@ -30,6 +30,14 @@ class EnsureHotelIsActive
             ], 403);
         }
 
+        // Trial / paid period over (null = no end date). The owner must pay the platform (cash) and the Super Admin extends it.
+        if ($user && $user->tenant_id !== null && $user->hotel?->subscription_ends_at?->isBefore(today())) {
+            return response()->json([
+                'message' => 'The subscription of this hotel has ended. Contact the platform administrator.',
+                'code' => 'subscription_expired',
+            ], 402);
+        }
+
         return $next($request);
     }
 }

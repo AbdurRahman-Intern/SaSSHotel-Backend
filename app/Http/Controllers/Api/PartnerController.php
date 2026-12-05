@@ -33,7 +33,21 @@ class PartnerController extends TenantCrudController
             'status' => ['required', Rule::in(['active', 'inactive'])],
             'notes' => ['nullable', 'string'],
         ];
-        // TODO: business rule - the total sharePercent of all active partners should not exceed 100.
+    }
+
+    /** Business rule: the share of all ACTIVE partners together can not be more than 100%. */
+    protected function prepare(array $data, ?Model $existing = null): array
+    {
+        $status = $data['status'] ?? $existing?->status ?? 'active';
+        $share = (float) ($data['share_percent'] ?? $existing?->share_percent ?? 0);
+        if ($status === 'active') {
+            $others = (float) \App\Models\Partner::where('status', 'active')->when($existing, fn ($q) => $q->where('id', '!=', $existing->id))->sum('share_percent');
+            if ($others + $share > 100.0001) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['sharePercent' => 'The shares of the active partners can not be more than 100% (others already have ' . $others . '%).']);
+            }
+        }
+
+        return $data;
     }
 
     protected function saved(Model $model, array $validated): void

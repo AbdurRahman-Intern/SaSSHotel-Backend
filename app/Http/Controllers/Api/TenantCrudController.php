@@ -98,8 +98,14 @@ abstract class TenantCrudController extends Controller
         }
 
         [$column, $direction] = $this->orderBy();
-        // TODO (later): add pagination -> ->paginate(25) and tell the React app how to read it.
-        $items = $query->orderBy($column, $direction)->get();
+        $query->orderBy($column, $direction);
+
+        // PAGINATION is optional so the existing React screens keep working: GET /bookings?perPage=25&page=2
+        // returns { data: [...], links: {...}, meta: { current_page, last_page, per_page, total } }. Without perPage: everything.
+        if ($request->filled('perPage')) {
+            return ($this->resourceClass())::collection($query->paginate(min(200, max(1, (int) $request->query('perPage')))));
+        }
+        $items = $query->get();
 
         return ($this->resourceClass())::collection($items);
     }

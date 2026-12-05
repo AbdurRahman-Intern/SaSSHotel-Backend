@@ -17,7 +17,9 @@ use Illuminate\Database\Eloquent\Model;
  */
 class Hall extends Model
 {
-    use HasUlids, BelongsToTenant;
+    use HasUlids, BelongsToTenant, \App\Models\Concerns\Auditable;
+
+    public function auditLabel(): string { return (string) ($this->name); }
 
     protected $fillable = ['name', 'capacity'];
 

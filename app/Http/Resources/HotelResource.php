@@ -25,6 +25,11 @@ class HotelResource extends JsonResource
             'currency' => $this->currency,
             'dateFormat' => $this->date_format,
             'contactEmail' => $this->contact_email,
+            'serviceChargePercent' => (float) $this->service_charge_percent,
+            'vendorSharePercent' => (float) $this->vendor_share_percent,
+            'subscriptionEndsAt' => $this->subscription_ends_at?->toDateString(),
+            // days left in the trial / paid period (negative = expired, null = no end date)
+            'daysLeft' => $this->subscription_ends_at ? (int) today()->diffInDays($this->subscription_ends_at, false) : null,
         ];
     }
 }

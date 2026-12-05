@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Resources\SalaryPaymentResource;
 use App\Models\SalaryPayment;
+use App\Services\ServiceChargeService;
 use App\Support\Tenancy;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 
 /** SalaryPaymentController  -  /api/salary-payments. Supports ?month=2026-11&employeeId=... One row per employee per month. */
@@ -14,6 +16,21 @@ class SalaryPaymentController extends TenantCrudController
     protected function resourceClass(): string { return SalaryPaymentResource::class; }
     protected function filterable(): array { return ['month', 'employeeId', 'status']; }
     protected function orderBy(): array { return ['month', 'desc']; }
+
+    /**
+     * The service charge of a salary is NOT typed any more: it is the employee's saved shares of the events (completed)
+     * of that month (see ServiceChargeService). It is paid out with the salary but already counted as an event expense.
+     */
+    protected function prepare(array $data, ?Model $existing = null): array
+    {
+        $employeeId = $data['employee_id'] ?? $existing?->employee_id;
+        $month = $data['month'] ?? $existing?->month;
+        if ($employeeId && $month) {
+            $data['service_charge'] = app(ServiceChargeService::class)->monthlyTotal($employeeId, $month);
+        }
+
+        return $data;
+    }
 
     protected function rules(?string $id): array
     {

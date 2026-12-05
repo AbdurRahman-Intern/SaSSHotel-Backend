@@ -7,8 +7,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * Booking { id, reference, clientName, ... payments:[{date, amount}] ... }
- * Totals are NOT sent: the React app calculates them with src/lib/domain.ts (same formulas as Booking model).
- * TODO (optional): also send total/received/remaining if you want the server to be the single source of truth.
+ * `total`, `received`, `remaining` are also sent (server = source of truth); the React demo mode calculates the same numbers in src/lib/domain.ts.
  */
 class BookingResource extends JsonResource
 {
@@ -33,8 +32,19 @@ class BookingResource extends JsonResource
             'otherCharges' => $this->other_charges,
             'discount' => $this->discount,
             'advancePaid' => $this->advance_paid,
-            'payments' => $this->payments->map(fn ($p) => ['date' => $p->paid_on->toDateString(), 'amount' => $p->amount])->values(),
+            'payments' => $this->payments->map(fn ($p) => ['date' => $p->paid_on->toDateString(), 'amount' => $p->amount, 'method' => $p->method ?? 'cash', 'note' => $p->note])->values(),
             'status' => $this->status,
+            'completedAt' => $this->completed_at?->toIso8601String(),
+            'vendorName' => $this->vendor_name,
+            'extras' => $this->relationLoaded('extras') ? $this->extras->map(fn ($x) => ['label' => $x->label, 'amount' => $x->amount])->values() : [],
+            'total' => round($this->total(), 2),
+            'received' => round($this->received(), 2),
+            'remaining' => round($this->remaining(), 2),
+            'refundAmount' => (float) $this->refund_amount,
+            'cancelReason' => $this->cancel_reason,
+            'serviceShares' => $this->relationLoaded('serviceShares')
+                ? $this->serviceShares->map(fn ($x) => ['employeeId' => $x->employee_id, 'employee' => $x->employee?->full_name ?? '', 'amount' => $x->amount])->values()
+                : [],
             'notes' => $this->notes,
             'createdAt' => $this->created_at?->toDateString(),
         ];

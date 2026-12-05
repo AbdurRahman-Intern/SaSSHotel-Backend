@@ -27,7 +27,7 @@ return new class extends Migration
             $table->string('owner_email');
             $table->string('phone', 40);
             $table->string('address')->default('');
-            $table->string('logo_url')->nullable(); // TODO: file upload (storage/app/public) in a later phase
+            $table->string('logo_url')->nullable(); // uploaded with POST /api/my-hotel/logo (storage/app/public/logos)
             $table->enum('status', ['active', 'suspended'])->default('active');
 
             // Foreign key: must match a row in plans.id. restrictOnDelete = you cannot delete a plan that hotels use.

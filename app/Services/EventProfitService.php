@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Booking;
+use App\Models\Hotel;
+use App\Support\Tenancy;
+use Illuminate\Support\Collection;
+
+/**
+ * EventProfitService  -  profit or loss of EACH event, one by one.
+ *
+ *   Total event revenue   = what the client pays, WITHOUT the vendor's share of photography/videography
+ *                           (photography money is split, normally 50/50: out of 20,000 the hotel keeps 10,000)
+ *   + Extra exchanges     = hall rent, other miscellaneous charges ... added to the event (money in)
+ *   - Total event expenses = food served from the warehouse + fresh/other hawala costs   (BookingCostService)
+ *                          + the service charge paid to the staff                         (ServiceChargeService)
+ *   = PROFIT OF THE EVENT   (negative = loss)
+ *
+ * The report then does:  net profit = SUM(event profits) - office expenses   (see ProfitLossService).
+ * The dashboard uses the same numbers, so both always agree.
+ */
+class EventProfitService
+{
+    public function __construct(private BookingCostService $food, private ServiceChargeService $service) {}
+
+    /** The vendor percentage of the hotel (Settings). */
+    public function vendorPercent(): float
+    {
+        $hotel = Hotel::find(Tenancy::id());
+
+        return (float) ($hotel->vendor_share_percent ?? config('hotel.vendor_share_percent'));
+    }
+
+    /**
+     * @param  Collection<int, Booking>  $bookings
+     * @return array<string, array<string, mixed>>  keyed by booking id
+     */
+    public function forBookings(Collection $bookings): array
+    {
+        if ($bookings->isEmpty()) {
+            return [];
+        }
+        $bookings->loadMissing(['extras', 'payments']);
+        $food = $this->food->forBookings($bookings);
+        $service = $this->service->forBookings($bookings);
+        $vendorPct = $this->vendorPercent();
+        $out = [];
+
+        foreach ($bookings as $b) {
+            $clientTotal = $b->total();
+            $vendorShare = round($b->photography_price * $vendorPct / 100, 2);
+            $revenue = round($clientTotal - $vendorShare, 2);
+            $extras = $b->extras->map(fn ($x) => ['id' => $x->id, 'label' => $x->label, 'amount' => round($x->amount, 2)])->values()->all();
+            $extrasTotal = round($b->extras->sum('amount'), 2);
+            $foodCost = round($food[$b->id]['cost'], 2);
+            $serviceCost = $service[$b->id]['total'];
+            $expenses = round($foodCost + $serviceCost, 2);
+
+            $out[$b->id] = [
+                'clientTotal' => round($clientTotal, 2),
+                'vendorShare' => $vendorShare,             // belongs to the photographer / videographer
+                'vendorName' => $b->vendor_name,
+                'revenue' => $revenue,                     // total event revenue (hotel's part)
+                'extras' => $extras,
+                'extrasTotal' => $extrasTotal,
+                'foodCost' => $foodCost,
+                'foodIssued' => $food[$b->id]['issued'],
+                'foodItems' => $food[$b->id]['items'],
+                'serviceCharge' => $serviceCost,           // paid to the staff
+                'serviceShares' => $service[$b->id]['shares'],
+                'serviceFinal' => $service[$b->id]['final'],
+                'expenses' => $expenses,                   // total event expenses
+                'profit' => round($revenue + $extrasTotal - $expenses, 2),
+            ];
+        }
+
+        return $out;
+    }
+}

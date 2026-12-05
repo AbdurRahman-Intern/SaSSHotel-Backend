@@ -72,7 +72,7 @@ class HotelOwnerController extends Controller
      *
      * Sets a new random password and logs the owner out everywhere (all old tokens are deleted).
      * The password is returned ONCE and is never stored in readable form, so the Super Admin must copy it now and
-     * give it to the owner. TODO (later): send a "set your password" e-mail instead.
+     * give it to the owner. A "set your password" e-mail is also sent when mail is configured.
      */
     public function resetPassword(string $id)
     {
@@ -83,6 +83,11 @@ class HotelOwnerController extends Controller
         $owner->password = $password; // hashed automatically by the User cast
         $owner->save();
         $owner->tokens()->delete();
+        try {
+            \Illuminate\Support\Facades\Password::sendResetLink(['email' => $owner->email]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         ActivityLog::record("Owner password reset: {$hotel->name}");
 

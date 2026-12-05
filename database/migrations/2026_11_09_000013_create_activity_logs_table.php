@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
 | THIS FILE: a simple platform-level activity feed shown on the Super Admin dashboard
 | ("New hotel registered: ...", "Hotel suspended: ...").
 | It has NO tenant_id on purpose: it belongs to the platform, not to a single hotel.
-| TODO (later): add the acting user id, and also log important hotel-level actions for auditing.
+| The acting user id is stored in `user_id`. Hotel-level actions are logged in `audit_logs` (see AuditLog).
 */
 
 return new class extends Migration

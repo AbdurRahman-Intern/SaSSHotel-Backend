@@ -36,10 +36,13 @@ use Illuminate\Support\Collection;
  *                        It is NOT the contract value. Contract value ("booked revenue") belongs in Reports.
  *   "expenses"         = rows of the expenses table only. Salaries are reported separately.
  *   "salaries"         = salary payments with status "paid", NET pay, grouped by the salary's own month (YYYY-MM).
- *   "bookingRevenue"   = booking values (what clients pay) of live bookings, by event month.
+ *   "bookingRevenue"   = total event revenue of live bookings by event month: what clients pay MINUS the photographer's/
+ *                        videographer's share (50/50 by default). "extras" = extra exchanges (hall rent, other charges).
  *   "foodCost"         = items served to the guests from the warehouse, at stock price (BookingCostService).
  *                        Stock is taken out automatically when a booking is saved (menu recipe x guests).
- *   "profit"           = bookingRevenue - foodCost + external income - expenses - salaries.   NEGATIVE = LOSS.
+ *   "serviceCharge"    = service charge paid to the eligible staff (an event expense, see ServiceChargeService).
+ *   "profit"           = (bookingRevenue + extras) - (foodCost + serviceCharge) + external income - office expenses - base salaries.
+ *                        NEGATIVE = LOSS.
  *                        Same as ProfitLossService: the sum of what remains of every booking, plus the rest.
  *   "stock"            = stock BOUGHT in the month. Information only: buying stock is not a cost until it is served
  *                        (otherwise the same food would be counted twice).
@@ -53,7 +56,7 @@ use Illuminate\Support\Collection;
  */
 class DashboardService
 {
-    public function __construct(private BookingCostService $foodCosts) {}
+    public function __construct(private EventProfitService $events) {}
 
     /**
      * Builds the whole dashboard.
@@ -70,7 +73,7 @@ class DashboardService
         // ---- 1. Load the data once --------------------------------------------------------------
         // with('payments') loads all payments in ONE extra query instead of one query per booking
         // (avoids the "N+1 query" problem).
-        $bookings = Booking::with('payments')->get();
+        $bookings = Booking::with(['payments', 'extras'])->get();
         $expenses = Expense::all();
         $income = ExternalIncome::all();
         $items = InventoryItem::all();
@@ -85,12 +88,12 @@ class DashboardService
 
         // ---- 2. The 12-month series for the chart ------------------------------------------------
         // Food served from stock, per booking (real if issued, otherwise an estimate).
-        $foodByBooking = $this->foodCosts->forBookings($live);
-        $monthly = $this->monthlySeries($year, $live, $income, $expenses, $paidSalaries, $purchases, $foodByBooking);
+        $eventsById = $this->events->forBookings($live);
+        $monthly = $this->monthlySeries($year, $live, $income, $expenses, $paidSalaries, $purchases, $eventsById);
 
         // The current month's row. If the selected year is not the current year, this month is not in the
         // series, so the month numbers are 0 (same behaviour as the React version).
-        $monthRow = $monthly->firstWhere('month', $thisMonth) ?? ['income' => 0, 'expenses' => 0, 'expenseBreakdown' => [], 'salaries' => 0, 'stock' => 0, 'bookingRevenue' => 0, 'foodCost' => 0, 'externalIncome' => 0, 'profit' => 0, 'weddings' => 0];
+        $monthRow = $monthly->firstWhere('month', $thisMonth) ?? ['income' => 0, 'expenses' => 0, 'expenseBreakdown' => [], 'salaries' => 0, 'stock' => 0, 'bookingRevenue' => 0, 'extras' => 0, 'foodCost' => 0, 'serviceCharge' => 0, 'externalIncome' => 0, 'profit' => 0, 'weddings' => 0];
 
         // ---- 3. Upcoming events ------------------------------------------------------------------
         $upcoming = $live
@@ -127,6 +130,10 @@ class DashboardService
             'monthStock' => $monthRow['stock'],   // stock bought (information)
             'monthBookingRevenue' => $monthRow['bookingRevenue'],
             'yearBookingRevenue' => $this->money($monthly->sum('bookingRevenue')),
+            'monthExtras' => $monthRow['extras'],
+            'yearExtras' => $this->money($monthly->sum('extras')),
+            'monthServiceCharge' => $monthRow['serviceCharge'],
+            'yearServiceCharge' => $this->money($monthly->sum('serviceCharge')),
             'monthFoodCost' => $monthRow['foodCost'],
             'yearFoodCost' => $this->money($monthly->sum('foodCost')),
             'monthExternalIncome' => $monthRow['externalIncome'],
@@ -216,14 +223,14 @@ class DashboardService
  * - salaries : net salaries paid for that month.
  * - stock    : stock bought (stock-in) in that month. Information only, not a cost.
  * - bookingRevenue / foodCost / externalIncome : the parts of the profit.
- * - profit   : bookingRevenue - foodCost + externalIncome - expenses - salaries (negative = loss).
+ * - profit   : (bookingRevenue + extras) - (foodCost + serviceCharge) + externalIncome - expenses - salaries (negative = loss).
      * - weddings : number of live bookings in that month (every event type, the name is historical).
      *
      * @return Collection<int, array{month:string, income:float, expenses:float, expenseBreakdown:array<string,float>, salaries:float, stock:float, bookingRevenue:float, foodCost:float, externalIncome:float, profit:float, weddings:int}>
      */
-    private function monthlySeries(int $year, Collection $live, Collection $income, Collection $expenses, Collection $paidSalaries, Collection $purchases, array $foodByBooking): Collection
+    private function monthlySeries(int $year, Collection $live, Collection $income, Collection $expenses, Collection $paidSalaries, Collection $purchases, array $eventsById): Collection
     {
-        return collect(range(1, 12))->map(function (int $m) use ($year, $live, $income, $expenses, $paidSalaries, $purchases, $foodByBooking) {
+        return collect(range(1, 12))->map(function (int $m) use ($year, $live, $income, $expenses, $paidSalaries, $purchases, $eventsById) {
             $key = sprintf('%d-%02d', $year, $m); // '2026-03'
 
             $monthBookings = $live->filter(fn (Booking $b) => $b->event_date->format('Y-m') === $key);
@@ -234,7 +241,8 @@ class DashboardService
             $spent = $expenses->filter(fn ($x) => $x->spent_on->format('Y-m') === $key)->sum('amount');
 
             // Net salaries paid for this month (salary rows store their month as 'YYYY-MM').
-            $salaries = $paidSalaries->where('month', $key)->sum(fn (SalaryPayment $p) => $p->net());
+            // Base salary only: the service charge is already an event expense.
+            $salaries = $paidSalaries->where('month', $key)->sum(fn (SalaryPayment $p) => $p->baseNet());
 
             // Stock bought in this month: quantity x unit cost of every stock-in movement.
             // Expenses of this month split by the category the owner typed (Rent, Fuel ...): [category => amount].
@@ -245,8 +253,11 @@ class DashboardService
                 ->sum(fn (StockMovement $mv) => $mv->quantity * $mv->unit_cost);
 
             // The new profit logic: per booking, value - food served from stock; then add the rest.
-            $revenue = $monthBookings->sum(fn (Booking $b) => $b->total());
-            $foodCost = $monthBookings->sum(fn (Booking $b) => $foodByBooking[$b->id]['cost'] ?? 0);
+            // Event by event: revenue (without the vendor's share), extra exchanges, food, service charge.
+            $revenue = $monthBookings->sum(fn (Booking $b) => $eventsById[$b->id]['revenue']);
+            $extras = $monthBookings->sum(fn (Booking $b) => $eventsById[$b->id]['extrasTotal']);
+            $foodCost = $monthBookings->sum(fn (Booking $b) => $eventsById[$b->id]['foodCost']);
+            $serviceCharge = $monthBookings->sum(fn (Booking $b) => $eventsById[$b->id]['serviceCharge']);
             $external = $income->filter(fn ($x) => $x->received_on->format('Y-m') === $key)->sum('amount');
 
             return [
@@ -257,9 +268,11 @@ class DashboardService
                 'salaries' => $this->money($salaries),
                 'stock' => $this->money($stock), // bought this month: information only
                 'bookingRevenue' => $this->money($revenue),
+                'extras' => $this->money($extras),
                 'foodCost' => $this->money($foodCost),
+                'serviceCharge' => $this->money($serviceCharge),
                 'externalIncome' => $this->money($external),
-                'profit' => $this->money($revenue - $foodCost + $external - $spent - $salaries), // negative = loss
+                'profit' => $this->money($revenue + $extras - $foodCost - $serviceCharge + $external - $spent - $salaries), // negative = loss
                 'weddings' => $monthBookings->count(),
             ];
         });
