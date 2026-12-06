@@ -21,7 +21,7 @@ return new class extends Migration
             $table->ulid('id')->primary();
             $table->foreignUlid('tenant_id')->constrained('hotels')->cascadeOnDelete();
             $table->date('spent_on');
-            $table->enum('category', ['Utilities', 'Fuel', 'Gas', 'Office Supplies', 'Maintenance', 'Internet', 'Transport', 'Rent', 'Miscellaneous']);
+            $table->string('category', 60)->default('Miscellaneous'); // free text (owner can type his own)
             $table->string('description');
             $table->decimal('amount', 12, 2);
             $table->enum('payment_method', ['Cash', 'Bank'])->default('Cash');

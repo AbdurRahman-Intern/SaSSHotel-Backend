@@ -38,6 +38,9 @@ return new class extends Migration
             $table->char('currency', 3)->default('AFN'); // ISO 4217 code: AFN, USD, EUR
             $table->string('date_format', 20)->default('dd MMM yyyy'); // display preference only, dates are stored as real dates
             $table->string('contact_email');
+            $table->decimal('service_charge_percent', 5, 2)->default(10);  // % of a booking's service charge shared among eligible staff
+            $table->decimal('vendor_share_percent', 5, 2)->default(50);    // % of photography/videography money for the vendor
+            $table->date('subscription_ends_at')->nullable();             // cash subscription: set by the super admin
             $table->timestamps();
         });
     }

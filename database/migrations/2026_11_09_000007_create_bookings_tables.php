@@ -46,6 +46,10 @@ return new class extends Migration
 
             $table->enum('status', ['draft', 'pending', 'confirmed', 'completed', 'cancelled'])->default('pending');
             $table->text('notes')->nullable();
+            $table->timestamp('completed_at')->nullable();   // when the event was marked completed
+            $table->string('vendor_name')->nullable();       // photographer / videographer who gets his share
+            $table->decimal('refund_amount', 14, 2)->default(0); // cash returned to the client on cancellation
+            $table->string('cancel_reason')->nullable();
             $table->timestamps();
 
             // Two hotels may both have "BK-2026-001"; one hotel may not.
@@ -61,12 +65,28 @@ return new class extends Migration
             $table->foreignUlid('booking_id')->constrained('bookings')->cascadeOnDelete();
             $table->date('paid_on');
             $table->decimal('amount', 12, 2);
+            $table->string('method', 20)->default('cash');   // cash only for now
+            $table->unsignedBigInteger('received_by')->nullable();
+            $table->string('note')->nullable();
             $table->timestamps();
+        });
+
+        // "Extra exchanges" of an event: hall rent, other miscellaneous charges ... (money IN)
+        Schema::create('booking_extras', function (Blueprint $table) {
+            $table->ulid('id')->primary();
+            $table->foreignUlid('tenant_id')->constrained('hotels')->cascadeOnDelete();
+            $table->foreignUlid('booking_id')->constrained('bookings')->cascadeOnDelete();
+            $table->string('label');
+            $table->decimal('amount', 12, 2)->default(0);
+            $table->unsignedSmallInteger('position')->default(0);
+            $table->timestamps();
+            $table->index(['tenant_id', 'booking_id']);
         });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('booking_extras');
         Schema::dropIfExists('booking_payments');
         Schema::dropIfExists('bookings');
     }

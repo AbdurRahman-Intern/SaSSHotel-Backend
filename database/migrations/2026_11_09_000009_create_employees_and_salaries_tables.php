@@ -56,10 +56,25 @@ return new class extends Migration
             $table->unique(['employee_id', 'month']);           // no duplicate salary for the same month
             $table->index(['tenant_id', 'month']);
         });
+
+        // The service charge of a completed event, shared among the eligible staff (one row per employee).
+        Schema::create('service_charge_shares', function (Blueprint $table) {
+            $table->ulid('id')->primary();
+            $table->foreignUlid('tenant_id')->constrained('hotels')->cascadeOnDelete();
+            $table->foreignUlid('booking_id')->constrained('bookings')->cascadeOnDelete();
+            $table->foreignUlid('employee_id')->constrained('employees')->cascadeOnDelete();
+            $table->char('month', 7);                      // 'YYYY-MM' of the event, used by the salary page
+            $table->decimal('percent', 5, 2);              // the staff percentage that was used
+            $table->decimal('amount', 12, 2);              // this employee's share
+            $table->timestamps();
+            $table->unique(['booking_id', 'employee_id']);
+            $table->index(['tenant_id', 'month']);
+        });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('service_charge_shares');
         Schema::dropIfExists('salary_payments');
         Schema::dropIfExists('employees');
     }

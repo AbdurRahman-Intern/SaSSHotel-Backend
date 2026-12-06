@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Booking;
 use App\Models\Employee;
 use App\Models\Expense;
+use App\Models\Partner;
 use App\Models\ExternalIncome;
 use App\Models\SalaryPayment;
 use App\Models\StockMovement;
@@ -29,6 +30,9 @@ use App\Models\StockMovement;
  * Buying stock is NOT a cost by itself: it becomes a cost when the items are served at an event.
  * Same rules as DashboardService, so the dashboard and this report always agree.
  * Not counted: partner withdrawals, loan repayments and spoilage.
+ *
+ * PARTNERS: every ACTIVE partner gets  net profit x his share %  (a LOSS is shared in the same way: a negative amount).
+ *   The part that no partner owns (100% - the shares) stays with the hotel.
  *
  * The tenant scope on the models limits everything to the logged-in hotel.
  */
@@ -136,6 +140,16 @@ class ProfitLossService
         $stockTotal = $this->money($stockByItem->sum('amount'));       // information only, NOT a cost
         $profit = $this->money($eventsProfit - $officeExpenses + $externalIncome);
 
+        // ---- PARTNERS: each one gets his % of the profit, or carries his % of the loss ------------
+        $partners = Partner::where('status', 'active')->orderBy('full_name')->get()->map(fn (Partner $p) => [
+            'id' => $p->id,
+            'name' => $p->full_name,
+            'sharePercent' => (float) $p->share_percent,
+            'amount' => $this->money($profit * $p->share_percent / 100),   // negative = his part of the loss
+            'isLoss' => $profit < 0,
+        ])->values();
+        $partnersShare = $this->money($partners->sum('amount'));
+
         return [
             'period' => $month === null ? 'year' : 'month',
             'year' => $year,
@@ -157,12 +171,15 @@ class ProfitLossService
                 'costs' => $officeExpenses,
                 'profit' => $profit,                   // eventsProfit - office expenses (+ external income). Negative = loss
                 'isLoss' => $profit < 0,
+                'partnersShare' => $partnersShare,                  // what all active partners get (or lose) together
+                'hotelShare' => $this->money($profit - $partnersShare), // what stays with the hotel
                 'stockPurchased' => $stockTotal,       // information: stock bought in the period (not a cost until served)
                 // Cash side, information only: money received so far / still to collect on these bookings.
                 'received' => $this->money($bookingRows->sum('received')),
                 'outstanding' => $this->money($bookingRows->sum(fn ($r) => max(0, $r['bookedTotal'] - $r['received']))),
             ],
             'bookings' => $bookingRows,
+            'partners' => $partners,
             'externalIncome' => $externalBySource,
             'expensesByCategory' => $expensesByCategory,
             'salaries' => $salaries,

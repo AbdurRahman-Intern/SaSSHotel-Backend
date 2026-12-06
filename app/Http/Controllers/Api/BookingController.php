@@ -44,11 +44,17 @@ protected function rules(?string $id): array
     // PATCH allows updating selected fields.
     $required = $id === null ? 'required' : 'sometimes';
 
+    // On EDIT, a value that did not change is not checked again: an old booking whose hall was renamed/deleted,
+    // whose menu was deleted or whose event type is from an older list must still be editable.
+    $current = $id === null ? null : Booking::find($id);
+    $unchanged = fn (string $input, string $column) => $current !== null
+        && request()->has($input) && (string) request()->input($input) === (string) $current->{$column};
+
     return [
         'clientName' => [$required, 'string', 'max:255'],
         'clientPhone' => [$required, 'string', 'max:40'],
 
-        'eventType' => [
+        'eventType' => $unchanged('eventType', 'event_type') ? ['sometimes', 'string', 'max:40'] : [
             $required,
             Rule::in([
                 'Wedding',
@@ -78,13 +84,13 @@ protected function rules(?string $id): array
     'min:0',
     ],
 
-        'hallName' => [
+        'hallName' => $unchanged('hallName', 'hall_name') ? ['sometimes', 'string', 'max:255'] : [
             $required,
             Rule::exists('halls', 'name')
                 ->where('tenant_id', Tenancy::id())
         ],
 
-        'menuId' => [
+        'menuId' => $unchanged('menuId', 'menu_id') ? ['sometimes', 'nullable', 'string'] : [
             'sometimes',
             'nullable',
             Tenancy::exists('menus')
