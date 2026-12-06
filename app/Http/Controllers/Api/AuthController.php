@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * AuthController  -  login / who am I / logout, using Sanctum bearer tokens.
@@ -114,7 +115,11 @@ class AuthController extends Controller
     /** POST /api/auth/logout  -> deletes only the token used for this request */
     public function logout(Request $request)
     {
-        $request->user()->currentAccessToken()->delete();
+        $token = $request->user()?->currentAccessToken();
+        
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
 
         return response()->noContent();
     }
