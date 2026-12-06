@@ -72,7 +72,7 @@ class HotelController extends Controller
         $generated = empty($data['ownerPassword']);
         $password = $generated ? Str::password(12) : $data['ownerPassword'];
 
-        $hotel = DB::transaction(function () use ($data, $password) {
+        $hotel = DB::transaction(function () use ($data, $password, $generated) {
             $hotel = Hotel::create([
                 'name' => $data['name'],
                 'slug' => Str::slug($data['name']) . '-' . Str::lower(Str::random(4)),

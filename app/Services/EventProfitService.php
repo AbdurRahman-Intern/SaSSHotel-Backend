@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Booking;
 use App\Models\Hotel;
 use App\Support\Tenancy;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 
 /**
@@ -41,6 +42,7 @@ class EventProfitService
         if ($bookings->isEmpty()) {
             return [];
         }
+        $bookings = EloquentCollection::make($bookings->all());
         $bookings->loadMissing(['extras', 'payments']);
         $food = $this->food->forBookings($bookings);
         $service = $this->service->forBookings($bookings);
