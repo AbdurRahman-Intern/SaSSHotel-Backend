@@ -162,9 +162,9 @@ class CashAuditBackupTest extends TestCase
     {
         Sanctum::actingAs($this->hotel('s', 3)); // plan with 3 users = owner + 2 staff
         foreach (['a', 'b'] as $x) {
-            $this->postJson('/api/staff', ['name' => $x, 'email' => "$x@t.dev", 'password' => 'secret123', 'permissions' => ['bookings.view']])->assertCreated();
+            $this->postJson('/api/staff', ['name' => $x, 'email' => "$x@t.dev", 'password' => 'Secret123', 'permissions' => ['bookings.view']])->assertCreated();
         }
-        $this->postJson('/api/staff', ['name' => 'c', 'email' => 'c@t.dev', 'password' => 'secret123', 'permissions' => ['bookings.view']])->assertStatus(422)->assertJsonValidationErrors('limit');
+        $this->postJson('/api/staff', ['name' => 'c', 'email' => 'c@t.dev', 'password' => 'Secret123', 'permissions' => ['bookings.view']])->assertStatus(422)->assertJsonValidationErrors('limit');
 
         $this->hotel->update(['subscription_ends_at' => now()->subDay()->toDateString()]);
         $this->getJson('/api/bookings')->assertStatus(402)->assertJsonPath('code', 'subscription_expired');
@@ -226,8 +226,8 @@ class CashAuditBackupTest extends TestCase
         $token = null;
         \Illuminate\Support\Facades\Notification::assertSentTo($user, \Illuminate\Auth\Notifications\ResetPassword::class, function ($n) use (&$token) { $token = $n->token; return true; });
 
-        $this->postJson('/api/auth/reset-password', ['email' => $user->email, 'token' => 'bad', 'password' => 'newsecret1', 'passwordConfirmation' => 'newsecret1'])->assertStatus(422);
-        $this->postJson('/api/auth/reset-password', ['email' => $user->email, 'token' => $token, 'password' => 'newsecret1', 'passwordConfirmation' => 'newsecret1'])->assertOk();
-        $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'newsecret1'])->assertOk();
+        $this->postJson('/api/auth/reset-password', ['email' => $user->email, 'token' => 'bad', 'password' => 'NewSecret1', 'passwordConfirmation' => 'NewSecret1'])->assertStatus(422);
+        $this->postJson('/api/auth/reset-password', ['email' => $user->email, 'token' => $token, 'password' => 'NewSecret1', 'passwordConfirmation' => 'NewSecret1'])->assertOk();
+        $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'NewSecret1'])->assertOk();
     }
 }

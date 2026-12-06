@@ -64,7 +64,7 @@ class HotelController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate(array_merge($this->rules(), [
-            'ownerPassword' => ['nullable', 'string', 'min:8'],
+            'ownerPassword' => ['nullable', 'string', \App\Support\PasswordRule::make()],
             // unique:users = the owner's e-mail becomes the login, so it must not exist yet.
             'ownerEmail' => ['required', 'email', 'unique:users,email'],
         ]));
@@ -94,6 +94,7 @@ class HotelController extends Controller
                 'password' => $password, // hashed automatically by the User cast
                 'role' => 'hotel_owner',
                 'tenant_id' => $hotel->id,
+                'must_change_password' => $generated, // a generated password must be replaced at first login
             ]);
 
             ActivityLog::record("New hotel registered: {$hotel->name}");

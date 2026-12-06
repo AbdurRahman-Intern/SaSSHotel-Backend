@@ -32,7 +32,7 @@ class StaffPermissionTest extends TestCase
 
     private function staffBody(string $email, array $permissions): array
     {
-        return ['name' => 'Staff '.$email, 'email' => $email, 'password' => 'secret123', 'permissions' => $permissions];
+        return ['name' => 'Staff '.$email, 'email' => $email, 'password' => 'Secret123', 'permissions' => $permissions];
     }
 
     public function test_owner_creates_staff_with_permissions_and_the_limit_is_three(): void

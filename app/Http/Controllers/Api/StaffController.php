@@ -47,7 +47,7 @@ class StaffController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8', 'max:100'],
+            'password' => ['required', 'string', \App\Support\PasswordRule::make(), 'max:100'],
             'permissions' => ['required', 'array', 'min:1'],
             'permissions.*' => ['string', Rule::in(Permissions::all())],
         ]);
@@ -73,7 +73,7 @@ class StaffController extends Controller
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'email' => ['sometimes', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
-            'password' => ['sometimes', 'nullable', 'string', 'min:8', 'max:100'],
+            'password' => ['sometimes', 'nullable', 'string', \App\Support\PasswordRule::make(), 'max:100'],
             'permissions' => ['sometimes', 'array', 'min:1'],
             'permissions.*' => ['string', Rule::in(Permissions::all())],
         ]);

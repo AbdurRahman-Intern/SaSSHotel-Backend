@@ -81,6 +81,7 @@ class HotelOwnerController extends Controller
 
         $password = Str::password(12);
         $owner->password = $password; // hashed automatically by the User cast
+        $owner->must_change_password = true;
         $owner->save();
         $owner->tokens()->delete();
         try {

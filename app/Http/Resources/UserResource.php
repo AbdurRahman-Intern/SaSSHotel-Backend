@@ -26,6 +26,7 @@ class UserResource extends JsonResource
             'email' => $this->email,
             'role' => $this->role,
             'tenantId' => $this->tenant_id,
+            'mustChangePassword' => (bool) $this->must_change_password,
             // What this person may do (the owner has everything). The UI hides what is not allowed; the API enforces it.
             'permissions' => $this->permissionNames(),
         ];

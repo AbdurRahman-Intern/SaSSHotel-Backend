@@ -20,6 +20,11 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use App\Http\Middleware\NormalizeEmails;
+use App\Http\Middleware\SecurityHeaders;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -44,6 +49,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'hotel.active' => EnsureHotelIsActive::class, // blocks suspended hotels
             'module' => EnsureModule::class,             // staff permission per module (spatie)
         ]);
+
+        // Every API request: e-mails are trimmed + lower-cased; every answer gets protective headers.
+        $middleware->api(prepend: [NormalizeEmails::class, SecurityHeaders::class]);
     })
 
     // ---- 3. Error handling -----------------------------------------------
@@ -63,6 +71,19 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($request->is('api/*')) {
                 return response()->json(['message' => 'Record not found.', 'code' => 'not_found'], 404);
             }
+        });
+
+        // SECURITY: when debug is OFF (production), an unexpected error must never reveal file paths, SQL or traces.
+        // Validation (422), auth (401), 403/404/429 and other deliberate HTTP errors keep their normal answers.
+        $exceptions->render(function (Throwable $e, Request $request) {
+            if (config('app.debug') || ! ($request->is('api/*') || $request->expectsJson())) {
+                return null;
+            }
+            if ($e instanceof ValidationException || $e instanceof AuthenticationException || $e instanceof HttpExceptionInterface) {
+                return null;
+            }
+
+            return response()->json(['message' => 'Server error. Please try again later.', 'code' => 'server_error'], 500);
         });
     })
     ->create();

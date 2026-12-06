@@ -57,6 +57,7 @@ Route::get('/public/platform', [AuthController::class, 'publicInfo']); // platfo
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
+    Route::post('/auth/change-password', [AuthController::class, 'changePassword'])->middleware('throttle:5,1');
     Route::get('/plans', [PlanController::class, 'index']);
 
     // ---------- SUPER ADMIN ONLY ----------

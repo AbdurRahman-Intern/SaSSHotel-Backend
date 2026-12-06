@@ -25,10 +25,14 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $user = User::where('email', $credentials['email'])->first();
+        // Case-insensitive lookup (also finds old rows saved with capitals before e-mails were normalized).
+        $email = mb_strtolower(trim($credentials['email']));
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
 
         // Same message for "no such user" and "wrong password" so attackers cannot discover emails.
-        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+        // A dummy hash check keeps the response time similar when the user does not exist.
+        $ok = Hash::check($credentials['password'], $user?->password ?? '$2y$12$UI6SowNM4D9grjmBqeO5jurOQu.8.99zqF0cst5hDoTNE5u4TX4Oy');
+        if (! $user || ! $ok) {
             throw ValidationException::withMessages(['email' => 'Invalid email or password.']);
         }
 

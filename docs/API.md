@@ -89,3 +89,10 @@ net profit = sum(event profits) - office expenses (expenses + base salaries) (+ 
 **Plan limit** staff allowed = min(3, plan.maxUsers - 1).
 
 **Other** `POST/DELETE /api/my-hotel/logo` (needs `php artisan storage:link`), `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `GET /api/public/platform`, optional pagination `?perPage=` on every list, partners' active shares <= 100%.
+
+## Security hardening (Dec 2026)
+- `POST /api/auth/logout` deletes the token used for the request on the server; the token returns 401 afterwards.
+- Tokens expire after `SANCTUM_EXPIRATION` minutes (default 10080 = 7 days).
+- E-mails are trimmed + lower-cased on every API request (`NormalizeEmails`) and in the `User` model; login is case-insensitive.
+- With `APP_DEBUG=false`, unexpected errors answer `500 {"message":"Server error. Please try again later.","code":"server_error"}` with no trace.
+- Responses carry `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cache-Control: no-store` (+ HSTS on HTTPS).

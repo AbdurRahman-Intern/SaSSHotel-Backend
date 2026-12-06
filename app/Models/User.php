@@ -33,6 +33,14 @@ class User extends Authenticatable
     /** Never include these when the model is turned into JSON. */
     protected $hidden = ['password', 'remember_token'];
 
+    /** E-mails are always stored trimmed and in lower case ("Ali@Mail.com" == "ali@mail.com"). */
+    protected function email(): \Illuminate\Database\Eloquent\Casts\Attribute
+    {
+        return \Illuminate\Database\Eloquent\Casts\Attribute::make(
+            set: fn ($v) => is_string($v) ? mb_strtolower(trim($v)) : $v,
+        );
+    }
+
     protected function casts(): array
     {
         return [
