@@ -40,7 +40,7 @@ class BookingResource extends JsonResource
             'extras' => $this->relationLoaded('extras') ? $this->extras->map(fn ($x) => ['label' => $x->label, 'amount' => $x->amount])->values() : [],
             'total' => round($this->total(), 2),
             'received' => round($this->received(), 2),
-            'remaining' => round($this->remaining(), 2),
+            'remaining' => (float) round($this->remaining(), 2),
             'refundAmount' => (float) $this->refund_amount,
             'cancelReason' => $this->cancel_reason,
             'serviceShares' => $this->relationLoaded('serviceShares')

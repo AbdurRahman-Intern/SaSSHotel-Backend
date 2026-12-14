@@ -23,7 +23,9 @@ class EnsureHotelIsActive
         $user = $request->user();
 
         // `$user->hotel` is a relationship defined in App\Models\User.
-        if ($user && $user->tenant_id !== null && $user->hotel?->status === 'suspended') {
+        // Re-query because subscription/status may have changed since this user was authenticated.
+        $hotel = $user?->tenant_id !== null ? $user->hotel()->first() : null;
+        if ($hotel?->status === 'suspended') {
             return response()->json([
                 'message' => 'This hotel account is suspended. Contact the platform administrator.',
                 'code' => 'hotel_suspended', // the React app translates this code
@@ -31,7 +33,7 @@ class EnsureHotelIsActive
         }
 
         // Trial / paid period over (null = no end date). The owner must pay the platform (cash) and the Super Admin extends it.
-        if ($user && $user->tenant_id !== null && $user->hotel?->subscription_ends_at?->isBefore(today())) {
+        if ($hotel?->subscription_ends_at?->isBefore(today())) {
             return response()->json([
                 'message' => 'The subscription of this hotel has ended. Contact the platform administrator.',
                 'code' => 'subscription_expired',

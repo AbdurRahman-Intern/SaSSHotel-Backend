@@ -32,11 +32,14 @@ class CashAuditBackupTest extends TestCase
             'name' => 'Hotel ' . $slug, 'slug' => $slug, 'owner_name' => 'O', 'owner_email' => "$slug@test.dev", 'phone' => '1',
             'plan_id' => 'p' . $maxUsers, 'registered_at' => now()->toDateString(), 'currency' => 'AFN', 'contact_email' => "$slug@test.dev",
         ]);
+        // Authenticate the *new* hotel's owner before creating tenant-scoped fixtures.
+        // Otherwise BelongsToTenant overwrites tenant_id using the previous test user.
+        $owner = User::create(['name' => 'Owner ' . $slug, 'email' => "$slug@test.dev", 'password' => 'secret123', 'role' => 'hotel_owner', 'tenant_id' => $hotel->id]);
+        Sanctum::actingAs($owner);
         Hall::unguarded(fn () => Hall::create(['tenant_id' => $hotel->id, 'name' => 'Royal Hall', 'capacity' => 500]));
         Menu::unguarded(fn () => Menu::create(['tenant_id' => $hotel->id, 'name' => 'M', 'price_per_person' => 1]));
         $this->hotel = $hotel;
-
-        return $this->owner = User::create(['name' => 'Owner ' . $slug, 'email' => "$slug@test.dev", 'password' => 'secret123', 'role' => 'hotel_owner', 'tenant_id' => $hotel->id]);
+        return $this->owner = $owner;
     }
 
     private function booking(array $more = []): string
@@ -55,7 +58,12 @@ class CashAuditBackupTest extends TestCase
 
         $this->postJson("/api/bookings/$id/payments", ['date' => now()->toDateString(), 'amount' => 900])->assertStatus(422)->assertJsonValidationErrors('amount');
         $res = $this->postJson("/api/bookings/$id/payments", ['date' => now()->toDateString(), 'amount' => 300, 'method' => 'cash'])->assertOk();
-        $res->assertJsonPath('payments.0.method', 'cash')->assertJsonPath('remaining', 500.0);
+  $res->assertJsonPath('payments.0.method', 'cash');
+
+$this->assertEquals(
+    500.0,
+    $res->json('remaining')
+);
         $this->assertDatabaseHas('booking_payments', ['booking_id' => $id, 'method' => 'cash', 'received_by' => $this->owner->id]);
 
         $this->postJson("/api/bookings/$id/payments", ['date' => now()->toDateString(), 'amount' => 5, 'method' => 'card'])->assertStatus(422);
@@ -67,8 +75,16 @@ class CashAuditBackupTest extends TestCase
         $id = $this->booking(); // 200 received
 
         $this->postJson("/api/bookings/$id/cancel", ['refundAmount' => 500])->assertStatus(422);
-        $this->postJson("/api/bookings/$id/cancel", ['refundAmount' => 50, 'reason' => 'Family problem'])->assertOk()
-            ->assertJsonPath('status', 'cancelled')->assertJsonPath('refundAmount', 50.0);
+       $response = $this->postJson("/api/bookings/$id/cancel", [
+    'refundAmount' => 50,
+    'reason' => 'Family problem',
+])->assertOk()
+  ->assertJsonPath('status', 'cancelled');
+
+$this->assertEquals(
+    50.0,
+    $response->json('refundAmount')
+);
         $this->assertDatabaseHas('external_income', ['tenant_id' => $this->hotel->id, 'amount' => 150]);
 
         // cancelling twice does not book the income twice

@@ -22,9 +22,9 @@ use Illuminate\Validation\Rule;
  * Extra rules compared with the plain CRUD:
  *   - the server generates `reference` (BK-2026-001)
  *   - a hall cannot be double-booked for the same date + shift
- *   - creating/updating a booking takes its menu items out of the warehouse automatically (RequisitionService::sync):
- *     menu recipe x guests. Not enough stock = the booking is still saved and the shortages are returned in `requisition`.
- *   - cancelling or deleting a booking puts its items back into the warehouse
+ *   - creating/updating a booking never takes stock out of Godam.
+ *   - only explicit Godam Hawala confirmation deducts stock; a second confirmation is rejected.
+ *   - cancellation does not silently reverse previously confirmed Hawala stock movements
  *   - payments are CASH only and can not be larger than the remaining balance; a cancellation can refund part of the cash
  */
 class BookingController extends TenantCrudController

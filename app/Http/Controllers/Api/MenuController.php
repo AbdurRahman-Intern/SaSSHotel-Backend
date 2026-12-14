@@ -38,7 +38,7 @@ class MenuController extends TenantCrudController
             'name' => ['required', 'string', 'max:255',
                 Rule::unique('menus', 'name')->where('tenant_id', Tenancy::id())->ignore($id)],
             'pricePerPerson' => ['required', 'numeric', 'min:0'],
-            'ingredients' => ['array'],
+            'ingredients' => $id === null ? ['required', 'array', 'min:1'] : ['sometimes', 'array', 'min:1'],
             'ingredients.*.inventoryItemId' => ['required', Tenancy::exists('inventory_items')],
             'ingredients.*.formulaType' => ['sometimes', Rule::in(['per_guest', 'per_wedding', 'guest_range'])],
             'ingredients.*.perPerson' => ['nullable', 'numeric', 'min:0', 'decimal:0,4'],

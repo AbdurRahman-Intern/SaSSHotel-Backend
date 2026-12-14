@@ -94,7 +94,9 @@ class EventProfitTest extends TestCase
 
         // booking: 100 x 500 + 20000 photography + 1000 service = 71000; the vendor gets half of the 20000
         // revenue 71000 - 10000 = 61000 | extras 5000 | expenses: food 50kg x 3 = 150 + staff share 10% of 1000 = 100
-        // event profit = 61000 + 5000 - 250 = 65750 | office = 2000 + 1000 | net = 62750
+        // Staff service charge and base salary have already been entered in the wedding Extra Expenses Hawala.
+        // Do not deduct either again: event profit = 61000 + 5000 - 150 = 65850;
+        // only the separately recorded office electricity expense (2000) is deducted => net 63850.
         $r = $this->getJson('/api/reports/profit-loss?year='.substr($date, 0, 4))->assertOk()->json();
         $row = $r['bookings'][0];
         $this->assertEquals(71000, $row['bookedTotal']);
@@ -102,21 +104,21 @@ class EventProfitTest extends TestCase
         $this->assertEquals(61000, $row['revenue']);
         $this->assertEquals(5000, $row['extrasTotal']);
         $this->assertEquals(150, $row['foodCost']);
-        $this->assertEquals(100, $row['serviceCharge']);
-        $this->assertEquals(250, $row['eventExpenses']);
-        $this->assertEquals(65750, $row['profit']);
+        $this->assertEquals(0, $row['serviceCharge']);
+        $this->assertEquals(150, $row['eventExpenses']);
+        $this->assertEquals(65850, $row['profit']);
 
         $t = $r['totals'];
-        $this->assertEquals(65750, $t['eventsProfit']);
-        $this->assertEquals(3000, $t['officeExpenses']);
-        $this->assertEquals(62750, $t['profit']);
+        $this->assertEquals(65850, $t['eventsProfit']);
+        $this->assertEquals(2000, $t['officeExpenses']);
+        $this->assertEquals(63850, $t['profit']);
         $this->assertFalse($t['isLoss']);
 
         // the dashboard agrees with the report
-        $this->assertEquals(62750, $this->getJson('/api/dashboard?year='.substr($date, 0, 4))->json('yearProfit'));
+        $this->assertEquals(63850, $this->getJson('/api/dashboard?year='.substr($date, 0, 4))->json('yearProfit'));
 
         // and one event can be asked on its own
-        $this->getJson("/api/bookings/$id/profit-loss")->assertOk()->assertJsonPath('profit', 65750)->assertJsonPath('vendorShare', 10000);
+        $this->getJson("/api/bookings/$id/profit-loss")->assertOk()->assertJsonPath('profit', 65850)->assertJsonPath('vendorShare', 10000);
     }
 
     public function test_completing_an_event_saves_the_service_charge_shares_and_feeds_the_salary(): void
@@ -141,6 +143,11 @@ class EventProfitTest extends TestCase
         $month = now()->format('Y-m');
         $this->postJson('/api/salary-payments', ['employeeId' => $ali->id, 'month' => $month, 'basicSalary' => 1000, 'serviceCharge' => 9999, 'status' => 'paid'])
             ->assertCreated()->assertJsonPath('serviceCharge', 50);
+
+        // A later edit must also ignore any manually supplied amount.
+        $paymentId = SalaryPayment::where('employee_id', $ali->id)->where('month', $month)->firstOrFail()->id;
+        $this->patchJson("/api/salary-payments/$paymentId", ['serviceCharge' => 9999])
+            ->assertOk()->assertJsonPath('serviceCharge', 50);
 
         // re-open: shares are removed again
         $this->postJson("/api/bookings/$id/reopen")->assertOk()->assertJsonPath('status', 'confirmed');

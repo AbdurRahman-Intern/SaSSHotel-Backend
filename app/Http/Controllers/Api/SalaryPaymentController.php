@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Resources\SalaryPaymentResource;
 use App\Models\SalaryPayment;
+use App\Services\ServiceChargeService;
+use Illuminate\Database\Eloquent\Model;
 use App\Support\Tenancy;
 use Illuminate\Validation\Rule;
 
@@ -14,6 +16,25 @@ class SalaryPaymentController extends TenantCrudController
     protected function resourceClass(): string { return SalaryPaymentResource::class; }
     protected function filterable(): array { return ['month', 'employeeId', 'status']; }
     protected function orderBy(): array { return ['month', 'desc']; }
+
+    /**
+     * Ignore a client-supplied service charge: the amount comes only from
+     * confirmed booking allocations stored in service_charge_shares.
+     *
+     * On PATCH, employee/month may be omitted, so read from the existing row.
+     */
+    protected function prepare(array $data, ?Model $existing = null): array
+    {
+        $employeeId = $data['employee_id'] ?? $existing?->employee_id;
+        $month = $data['month'] ?? $existing?->month;
+
+        if ($employeeId && $month) {
+            $data['service_charge'] = app(ServiceChargeService::class)
+                ->monthlyTotal((string) $employeeId, (string) $month);
+        }
+
+        return $data;
+    }
 
     protected function rules(?string $id): array
     {

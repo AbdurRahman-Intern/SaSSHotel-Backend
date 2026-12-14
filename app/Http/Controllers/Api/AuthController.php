@@ -119,6 +119,17 @@ class AuthController extends Controller
         
         if ($token instanceof PersonalAccessToken) {
             $token->delete();
+        } elseif ($request->bearerToken()) {
+            // Some session-authenticated test requests retain the authenticated user,
+            // so currentAccessToken() is null or transient even with a bearer header.
+            // Never revoke a token unless it belongs to that same authenticated user.
+            $bearerToken = PersonalAccessToken::findToken($request->bearerToken());
+            if ($bearerToken
+                && $request->user()
+                && $bearerToken->tokenable_type === $request->user()->getMorphClass()
+                && (string) $bearerToken->tokenable_id === (string) $request->user()->getKey()) {
+                $bearerToken->delete();
+            }
         }
 
         return response()->noContent();
