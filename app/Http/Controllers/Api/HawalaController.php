@@ -129,12 +129,63 @@ class HawalaController extends Controller
             ->sortBy('created_at')->values();
     }
 
+    /** Save unconfirmed, booking-specific ingredient changes. No stock or recipe is changed. */
+    public function saveDraft(Request $request, string $bookingId, string $type) {
+        $booking = Booking::findOrFail($bookingId);
+        abort_unless(in_array($type, self::TYPES, true), 404);
+        if (in_array($booking->status, ['draft', 'cancelled'], true)) {
+            throw ValidationException::withMessages(['booking' => 'Booking is not active.']);
+        }
+        $already = in_array($type, ['labaniyat','extra_expenses'], true)
+            ? HawalaAddition::where('booking_id',$bookingId)->where('type',$type)->where('kind','standard')->exists()
+            : Hawala::where('booking_id',$bookingId)->where('type',$type)->exists();
+        if ($already) throw ValidationException::withMessages(['type' => 'Confirmed Hawala cannot be edited.']);
+        $data = $request->validate([
+            'additions' => ['present','array','max:100'],
+            'additions.*.inventoryItemId' => ['nullable','string'],
+            'additions.*.name' => ['nullable','string','max:255'],
+            'additions.*.unit' => ['nullable','string','max:20'],
+            'additions.*.quantity' => ['required','numeric','gt:0','decimal:0,2'],
+            'additions.*.unitPrice' => ['nullable','numeric','min:0','decimal:0,2'],
+            'removedKeys' => ['present','array','max:100'],
+            'removedKeys.*' => ['required','string','distinct'],
+        ]);
+        $validKeys = array_map('strval', array_column($this->lines($booking, $type), 'key'));
+        if (array_diff($data['removedKeys'], $validKeys)) {
+            throw ValidationException::withMessages(['removedKeys'=>'Unknown ingredient.']);
+        }
+        // Validate the additions now; confirm() checks live stock and prices again.
+        $seen = [];
+        foreach ($data['additions'] as $line) {
+            $key = $type === 'godam' ? ($line['inventoryItemId'] ?? '') : mb_strtolower(trim($line['name'] ?? ''));
+            if (!$key || in_array($key, $seen, true)) throw ValidationException::withMessages(['additions'=>'Missing or duplicate ingredient.']);
+            $seen[] = $key;
+            if ($type === 'godam') {
+                $item = InventoryItem::findOrFail($key);
+                if (in_array($item->category,['Meat','Vegetables'],true)) throw ValidationException::withMessages(['additions'=>'Not a Godam item.']);
+            } elseif (!trim($line['unit'] ?? '') || !isset($line['unitPrice'])) {
+                throw ValidationException::withMessages(['additions'=>'Name, unit and price required.']);
+            }
+        }
+        DB::table('hawala_drafts')->updateOrInsert(
+            ['booking_id'=>$bookingId,'type'=>$type],
+            ['tenant_id'=>$booking->tenant_id,'additions'=>json_encode($data['additions']),
+             'removed_keys'=>json_encode($data['removedKeys']), 'updated_at'=>now(), 'created_at'=>now()]
+        );
+        return response()->json(['additions'=>$data['additions'],'removedKeys'=>$data['removedKeys']]);
+    }
+
     public function preview(string $bookingId, string $type) {
         $booking = Booking::findOrFail($bookingId);
         abort_unless(in_array($type, self::TYPES, true), 404);
         return response()->json([
             'type'=>$type, 'guestCount'=>$booking->guest_count,
             'lines'=>$this->lines($booking, $type),
+            'draft' => (function () use ($bookingId,$type) {
+                $row=DB::table('hawala_drafts')->where('booking_id',$bookingId)->where('type',$type)->first();
+                return ['additions'=>$row ? json_decode($row->additions,true) : [],
+                        'removedKeys'=>$row ? json_decode($row->removed_keys,true) : []];
+            })(),
             'confirmed'=>in_array($type, ['labaniyat','extra_expenses'], true)
                 ? HawalaAddition::where('booking_id',$bookingId)->where('type',$type)->where('kind','standard')->first()
                 : Hawala::where('booking_id',$bookingId)->where('type',$type)->first(),
@@ -180,7 +231,13 @@ class HawalaController extends Controller
                 : Hawala::where('booking_id',$bookingId)->where('type',$data['type']))->exists()) {
                 throw ValidationException::withMessages(['type'=>'This Hawala was already confirmed.']);
             }
-            $lines = $this->lines($booking, $data['type']);
+            $draft = DB::table('hawala_drafts')->where('booking_id',$bookingId)->where('type',$data['type'])->lockForUpdate()->first();
+            $removedKeys = $draft ? (json_decode($draft->removed_keys,true) ?: []) : [];
+            $draftAdditions = $draft ? (json_decode($draft->additions,true) ?: []) : [];
+            $lines = array_values(array_filter($this->lines($booking,$data['type']),
+                fn ($line) => !in_array((string)$line['key'],$removedKeys,true)));
+            // Draft rows are authoritative when present, preventing front-end mismatches.
+            $data['additions'] = $draft ? $draftAdditions : ($data['additions'] ?? []);
             if (!count($lines) && empty($data['additions'])) {
                 throw ValidationException::withMessages(['type'=>'No recipe items configured for this Hawala.']);
             }
@@ -286,6 +343,7 @@ class HawalaController extends Controller
                 'lines'=>$snapshots, 'total_cost'=>round(array_sum(array_column($snapshots,'cost')),2),
                 'confirmed_by'=>$request->user()->id, 'confirmed_at'=>now(),
             ]);
+            DB::table('hawala_drafts')->where('booking_id',$bookingId)->where('type',$data['type'])->delete();
             return response()->json($hawala, 201);
         }, 3);
     }
@@ -368,11 +426,21 @@ class HawalaController extends Controller
         $extra=$all->filter(fn ($h) => data_get($h,'kind','standard')==='extra')->sum('total_cost');
         $foodCost=$costs->forBookings(collect([$booking]))[$booking->id] ?? ['cost'=>0,'items'=>[],'issued'=>false];
         // Cost service also accounts for all warehouse stock-outs. Do not add Hawala totals twice.
-        $revenue=$booking->total();
+        // Hotel retains half of photography and half of flower decoration.
+        $revenue=$booking->total() - round((float) $booking->photography_price * (float) (\App\Models\Hotel::find(\App\Support\Tenancy::id())?->vendor_share_percent ?? config('hotel.vendor_share_percent', 50)) / 100, 2) - round((float) $booking->decoration_price * 0.50, 2);
+        $extraIncomeRows=\App\Models\BookingExtraIncome::where('booking_id',$booking->id)
+            ->orderBy('earned_on')->get()->map(fn ($r) => [
+                'id'=>$r->id, 'date'=>$r->earned_on->toDateString(),
+                'description'=>$r->description,'amount'=>(float)$r->amount,
+            ])->values();
+        $extraIncomeTotal=round($extraIncomeRows->sum('amount'),2);
+        // GitHub per-event extras (hall rent and other income) are revenue, not expenses.
+        $eventExtrasTotal = round((float) $booking->extras()->sum('amount'), 2);
         return response()->json([
-            'booking'=>['id'=>$booking->id,'reference'=>$booking->reference,'clientName'=>$booking->client_name,'eventDate'=>$booking->event_date?->format('Y-m-d'),'guestCount'=>$booking->guest_count,'actualGuestCount'=>$booking->actual_guest_count,'revenue'=>$revenue,'received'=>$booking->received(),'remaining'=>$booking->remaining()],
+            'booking'=>['id'=>$booking->id,'reference'=>$booking->reference,'clientName'=>$booking->client_name,'eventDate'=>$booking->event_date?->format('Y-m-d'),'guestCount'=>$booking->guest_count,'actualGuestCount'=>$booking->actual_guest_count,'revenue'=>$revenue,'clientTotal'=>$booking->total(),'photographyVendorShare'=>round((float)$booking->photography_price*0.50,2),'decorationVendorShare'=>round((float)$booking->decoration_price*0.50,2),'salonTax'=>(float)$booking->salon_tax,'received'=>$booking->received(),'remaining'=>$booking->remaining()],
             'hawalas'=>$all, 'standardHawalaTotal'=>round($standard,2),'extraHawalaTotal'=>round($extra,2),
-            'totalCost'=>(float)$foodCost['cost'],'profit'=>round($revenue-(float)$foodCost['cost'],2),
+            'extraIncomes'=>$extraIncomeRows,'extraIncomeTotal'=>$extraIncomeTotal,'eventExtrasTotal'=>$eventExtrasTotal,
+            'totalCost'=>(float)$foodCost['cost'],'profit'=>round($revenue+$eventExtrasTotal+$extraIncomeTotal-(float)$foodCost['cost'],2),
             'costItems'=>$foodCost['items'], 'warehouseIssued'=>$foodCost['issued'],
             'note'=>'Profit uses booked revenue less recorded Hawala/warehouse material costs. Other business overhead is not included.',
         ]);

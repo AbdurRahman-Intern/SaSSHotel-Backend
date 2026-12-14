@@ -26,7 +26,7 @@ class Booking extends Model
     protected $fillable = [
         'client_name', 'client_phone', 'event_type', 'event_date', 'shift', 'guest_count', 'hall_name',
         'menu_id', 'food_price_per_person', 'photography_price', 'decoration_price', 'service_charge',
-        'other_charges', 'discount', 'advance_paid', 'status', 'notes','actual_guest_count', 'vendor_name', 'refund_amount', 'cancel_reason',
+        'other_charges', 'salon_tax', 'discount', 'advance_paid', 'status', 'notes','actual_guest_count', 'vendor_name', 'refund_amount', 'cancel_reason',
     ];
 
     protected function casts(): array
@@ -37,7 +37,7 @@ class Booking extends Model
             'guest_count' => 'integer',
             'actual_guest_count' => 'integer',
             'food_price_per_person' => 'float', 'photography_price' => 'float', 'decoration_price' => 'float',
-            'service_charge' => 'float', 'other_charges' => 'float', 'discount' => 'float', 'advance_paid' => 'float', 'refund_amount' => 'float',
+            'service_charge' => 'float', 'other_charges' => 'float', 'salon_tax' => 'float', 'discount' => 'float', 'advance_paid' => 'float', 'refund_amount' => 'float',
         ];
     }
 
@@ -84,7 +84,8 @@ public function total(): float
         + $this->photography_price
         + $this->decoration_price
         + $this->service_charge
-        + $this->other_charges;
+        + $this->other_charges
+        + $this->salon_tax;
 
     // Deduct discount and prevent negative totals.
     return max(0, $subtotal - $this->discount);

@@ -68,7 +68,10 @@ class ProfitLossService
                 'completed' => $b->status === 'completed',
                 'guests' => $b->guest_count,
                 'bookedTotal' => $e['clientTotal'],       // what the client pays
-                'vendorShare' => $e['vendorShare'],       // photography/videography money that belongs to the vendor
+                'vendorShare' => $e['vendorShare'],
+                'decorationShare' => $e['decorationShare'],
+                'salonTax' => (float) ($b->salon_tax ?? 0),
+                'extraIncome' => (float) $e['extraIncome'],       // photography/videography money that belongs to the vendor
                 'vendorName' => $e['vendorName'],
                 'revenue' => $e['revenue'],               // total event revenue (hotel's part)
                 'extras' => $e['extras'],                 // extra exchanges: hall rent, other charges ...
@@ -127,6 +130,7 @@ class ProfitLossService
         // ---- TOTALS -------------------------------------------------------------------------------
         $clientTotal = $this->money($bookingRows->sum('bookedTotal'));
         $vendorShare = $this->money($bookingRows->sum('vendorShare'));
+        $decorationShare = $this->money($bookingRows->sum('decorationShare'));
         $eventRevenue = $this->money($bookingRows->sum('revenue'));
         $extrasTotal = $this->money($bookingRows->sum('extrasTotal'));
         $foodCost = $this->money($bookingRows->sum('foodCost'));
@@ -136,7 +140,9 @@ class ProfitLossService
         $externalIncome = $this->money($externalRows->sum('amount'));
         $expenses = $this->money($expenseRows->sum('amount'));
         $salaryTotal = $this->money($salaries->sum('amount'));
-        $officeExpenses = $this->money($expenses + $salaryTotal);
+        // Salary payments are informational: salaries have already been entered
+        // into the weddings' Extra Expenses Hawalas. No double deduction.
+        $officeExpenses = $this->money($expenses);
         $stockTotal = $this->money($stockByItem->sum('amount'));       // information only, NOT a cost
         $profit = $this->money($eventsProfit - $officeExpenses + $externalIncome);
 
@@ -156,7 +162,8 @@ class ProfitLossService
             'month' => $month,
             'totals' => [
                 'bookingRevenue' => $clientTotal,      // what the clients pay (before the vendor's share)
-                'vendorShare' => $vendorShare,         // photographer / videographer part (not the hotel's money)
+                'vendorShare' => $vendorShare,
+                'decorationShare' => $decorationShare,         // photographer / videographer part (not the hotel's money)
                 'eventRevenue' => $eventRevenue,       // total event revenue = clients pay - vendor share
                 'extras' => $extrasTotal,              // extra exchanges (hall rent, other charges ...)
                 'foodCost' => $foodCost,               // items served from stock, at stock price
@@ -166,7 +173,7 @@ class ProfitLossService
                 'bookingsProfit' => $eventsProfit,     // old name of `eventsProfit`
                 'externalIncome' => $externalIncome,
                 'expenses' => $expenses,               // office expenses typed by the owner
-                'salaries' => $salaryTotal,            // base salaries paid
+                'salaries' => $salaryTotal, // informational only; not subtracted again            // base salaries paid
                 'officeExpenses' => $officeExpenses,   // expenses + salaries
                 'costs' => $officeExpenses,
                 'profit' => $profit,                   // eventsProfit - office expenses (+ external income). Negative = loss

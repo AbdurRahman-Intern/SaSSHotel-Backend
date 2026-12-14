@@ -272,7 +272,7 @@ class DashboardService
                 'foodCost' => $this->money($foodCost),
                 'serviceCharge' => $this->money($serviceCharge),
                 'externalIncome' => $this->money($external),
-                'profit' => $this->money($revenue + $extras - $foodCost - $serviceCharge + $external - $spent - $salaries), // negative = loss
+                'profit' => $this->money($revenue + $extras - $foodCost - $serviceCharge + $external - $spent), // negative = loss
                 'weddings' => $monthBookings->count(),
             ];
         });

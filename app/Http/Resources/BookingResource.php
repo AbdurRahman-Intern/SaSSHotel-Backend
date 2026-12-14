@@ -30,6 +30,7 @@ class BookingResource extends JsonResource
             'decorationPrice' => $this->decoration_price,
             'serviceCharge' => $this->service_charge,
             'otherCharges' => $this->other_charges,
+            'salonTax' => (float) ($this->salon_tax ?? 0),
             'discount' => $this->discount,
             'advancePaid' => $this->advance_paid,
             'payments' => $this->payments->map(fn ($p) => ['date' => $p->paid_on->toDateString(), 'amount' => $p->amount, 'method' => $p->method ?? 'cash', 'note' => $p->note])->values(),

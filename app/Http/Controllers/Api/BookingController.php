@@ -106,6 +106,7 @@ protected function rules(?string $id): array
         'decorationPrice' => ['sometimes', 'numeric', 'min:0'],
         'serviceCharge' => ['sometimes', 'numeric', 'min:0'],
         'otherCharges' => ['sometimes', 'numeric', 'min:0'],
+        'salonTax' => ['sometimes', 'nullable', 'numeric', 'min:0'],
         'discount' => ['sometimes', 'numeric', 'min:0'],
         'advancePaid' => ['sometimes', 'numeric', 'min:0'],
 
@@ -157,7 +158,8 @@ protected function rules(?string $id): array
         });
 
         // Take the menu items out of the warehouse (all or nothing). `requisition` tells the frontend what happened.
-        $requisition = $this->requisitions->sync($booking->fresh());
+        // Stock is moved only when Godam Hawala is explicitly confirmed.
+        $requisition = ['status' => 'none', 'shortages' => []];
 
         // NOTE: ->additional() would wrap the booking in {data: ...}; merge into the flat JSON instead so `id` stays top-level.
         return response()->json(array_merge((new BookingResource($booking->fresh(['payments', 'extras'])))->resolve(), ['requisition' => $requisition]), 201);
@@ -198,7 +200,8 @@ protected function rules(?string $id): array
         }
 
         // Guests / menu / status may have changed: make the warehouse match again.
-        $requisition = $this->requisitions->sync(Booking::findOrFail($id));
+        // Editing a booking never reissues or deducts warehouse stock.
+        $requisition = ['status' => 'none', 'shortages' => []];
 
         return response()->json(array_merge((new BookingResource(Booking::with(['payments', 'extras'])->findOrFail($id)))->resolve(), ['requisition' => $requisition]));
     }
@@ -258,7 +261,7 @@ protected function rules(?string $id): array
         }
         $booking->save();
         $this->completeEffects($booking);
-        $this->requisitions->sync($booking->fresh());
+        // Do not issue items on completion; only confirmed Godam Hawala deducts stock.
 
         return new BookingResource($booking->fresh(['payments', 'extras']));
     }
@@ -287,7 +290,8 @@ protected function rules(?string $id): array
     /** DELETE /api/bookings/{id} - the booking's items go back into the warehouse first. */
     public function destroy(string $id): \Illuminate\Http\JsonResponse|\Illuminate\Http\Response
     {
-        $this->requisitions->release(Booking::findOrFail($id));
+        // Warehouse movements are never rolled back implicitly by deleting a booking.
+        // If issued stock exists, the foreign-key constraints prevent unsafe deletion.
 
         return parent::destroy($id);
     }
@@ -354,7 +358,8 @@ protected function rules(?string $id): array
                 'description' => "Cancelled booking {$booking->reference} - deposit kept", 'received_by' => $request->user()->name,
             ]);
         }
-        $this->requisitions->release($booking); // the food will not be served: put the items back
+        // Do not reverse confirmed Godam Hawala stock on cancellation automatically.
+        // Record an explicit warehouse return if physical stock is returned.
         $this->serviceCharges->clear($booking);
         $booking->forceFill(['completed_at' => null])->save();
 

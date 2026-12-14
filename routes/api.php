@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\ExportController;
 use App\Http\Controllers\Api\BookingController;
+use App\Http\Controllers\Api\BookingExtraIncomeController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\ExpenseController;
@@ -108,6 +109,10 @@ Route::middleware('auth:sanctum')->group(function () {
         // Bookings (+ hawala, requisition, completion, profit of one event)
         Route::middleware('module:bookings')->group(function () {
             Route::apiResource('bookings', BookingController::class);
+            Route::get('/bookings/{bookingId}/extra-incomes', [BookingExtraIncomeController::class, 'index']);
+            Route::post('/bookings/{bookingId}/extra-incomes', [BookingExtraIncomeController::class, 'store']);
+            Route::put('/bookings/{bookingId}/extra-incomes/{incomeId}', [BookingExtraIncomeController::class, 'update']);
+            Route::delete('/bookings/{bookingId}/extra-incomes/{incomeId}', [BookingExtraIncomeController::class, 'destroy']);
             Route::post('/bookings/{id}/payments', [BookingController::class, 'addPayment']);
             Route::post('/bookings/{id}/cancel', [BookingController::class, 'cancel']);
             Route::post('/bookings/{id}/complete', [BookingController::class, 'complete']);
@@ -118,6 +123,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
             // Hawala
             Route::get('/bookings/{bookingId}/hawalas', [HawalaController::class, 'index']);
+            Route::put('/bookings/{bookingId}/hawalas/{type}/draft', [HawalaController::class, 'saveDraft']);
             Route::post('/bookings/{bookingId}/hawalas/extra', [HawalaController::class, 'addExtra']);
             Route::get('/bookings/{bookingId}/hawalas/report', [HawalaController::class, 'report']);
             Route::get('/bookings/{bookingId}/hawalas/{type}/preview', [HawalaController::class, 'preview']);
