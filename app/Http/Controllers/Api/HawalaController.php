@@ -141,6 +141,7 @@ class HawalaController extends Controller
             : Hawala::where('booking_id',$bookingId)->where('type',$type)->exists();
         if ($already) throw ValidationException::withMessages(['type' => 'Confirmed Hawala cannot be edited.']);
         $data = $request->validate([
+            'description' => ['nullable','string','max:2000'],
             'additions' => ['present','array','max:100'],
             'additions.*.inventoryItemId' => ['nullable','string'],
             'additions.*.name' => ['nullable','string','max:255'],
@@ -170,9 +171,9 @@ class HawalaController extends Controller
         DB::table('hawala_drafts')->updateOrInsert(
             ['booking_id'=>$bookingId,'type'=>$type],
             ['tenant_id'=>$booking->tenant_id,'additions'=>json_encode($data['additions']),
-             'removed_keys'=>json_encode($data['removedKeys']), 'updated_at'=>now(), 'created_at'=>now()]
+             'removed_keys'=>json_encode($data['removedKeys']), 'description'=>$data['description'] ?? null, 'updated_at'=>now(), 'created_at'=>now()]
         );
-        return response()->json(['additions'=>$data['additions'],'removedKeys'=>$data['removedKeys']]);
+        return response()->json(['additions'=>$data['additions'],'removedKeys'=>$data['removedKeys'],'description'=>$data['description'] ?? null]);
     }
 
     public function preview(string $bookingId, string $type) {
@@ -184,7 +185,8 @@ class HawalaController extends Controller
             'draft' => (function () use ($bookingId,$type) {
                 $row=DB::table('hawala_drafts')->where('booking_id',$bookingId)->where('type',$type)->first();
                 return ['additions'=>$row ? json_decode($row->additions,true) : [],
-                        'removedKeys'=>$row ? json_decode($row->removed_keys,true) : []];
+                        'removedKeys'=>$row ? json_decode($row->removed_keys,true) : [],
+                        'description'=>$row?->description ?? ''];
             })(),
             'confirmed'=>in_array($type, ['labaniyat','extra_expenses'], true)
                 ? HawalaAddition::where('booking_id',$bookingId)->where('type',$type)->where('kind','standard')->first()
@@ -202,6 +204,7 @@ class HawalaController extends Controller
     public function confirm(Request $request, string $bookingId, StockService $stock) {
         $data = $request->validate([
             'type' => ['required',Rule::in(self::TYPES)],
+            'description' => ['nullable','string','max:2000'],
             'prices' => ['sometimes','array'],
             'prices.*.key' => ['required','string'],
             'prices.*.unitPrice' => ['required','numeric','min:0','decimal:0,2'],
@@ -232,6 +235,7 @@ class HawalaController extends Controller
                 throw ValidationException::withMessages(['type'=>'This Hawala was already confirmed.']);
             }
             $draft = DB::table('hawala_drafts')->where('booking_id',$bookingId)->where('type',$data['type'])->lockForUpdate()->first();
+            $description = array_key_exists('description', $data) ? $data['description'] : ($draft?->description);
             $removedKeys = $draft ? (json_decode($draft->removed_keys,true) ?: []) : [];
             $draftAdditions = $draft ? (json_decode($draft->additions,true) ?: []) : [];
             $lines = array_values(array_filter($this->lines($booking,$data['type']),
@@ -334,12 +338,12 @@ class HawalaController extends Controller
             }
             $this->appendIngredients($data['additions'] ?? [], $data['type'], $booking, $stock, $snapshots, $warehouseItemIds, $freshNames, 'HAWALA-STANDARD-'.$booking->reference);
             $hawala = in_array($data['type'], ['labaniyat','extra_expenses'], true) ? HawalaAddition::create([
-                'booking_id'=>$booking->id, 'type'=>$data['type'], 'kind'=>'standard',
+                'booking_id'=>$booking->id, 'description'=>$description, 'type'=>$data['type'], 'kind'=>'standard',
                 'lines'=>$snapshots, 'total_cost'=>round(array_sum(array_column($snapshots,'cost')),2),
                 'request_key'=>'standard-'.$booking->id.'-'.$data['type'],
                 'confirmed_by'=>$request->user()->id,'confirmed_at'=>now(),
             ]) : Hawala::create([
-                'booking_id'=>$booking->id, 'type'=>$data['type'], 'status'=>'confirmed',
+                'booking_id'=>$booking->id, 'description'=>$description, 'type'=>$data['type'], 'status'=>'confirmed',
                 'lines'=>$snapshots, 'total_cost'=>round(array_sum(array_column($snapshots,'cost')),2),
                 'confirmed_by'=>$request->user()->id, 'confirmed_at'=>now(),
             ]);
@@ -373,6 +377,7 @@ class HawalaController extends Controller
     public function addExtra(Request $request, string $bookingId, StockService $stock) {
         $data=$request->validate([
             'type'=>['required',Rule::in(self::TYPES)],
+            'description'=>['nullable','string','max:2000'],
             'requestKey'=>['required','string','max:100','regex:/^[A-Za-z0-9-]+$/'],
             'lines'=>['required','array','min:1','max:100'],
             'lines.*.inventoryItemId'=>['nullable','string'],
@@ -388,7 +393,7 @@ class HawalaController extends Controller
             $lines=[];$warehouseIds=[];$freshNames=[];
             $this->appendIngredients($data['lines'],$data['type'],$booking,$stock,$lines,$warehouseIds,$freshNames,'HAWALA-EXTRA-'.$data['requestKey']);
             $entry=HawalaAddition::create([
-                'booking_id'=>$booking->id,'type'=>$data['type'],'kind'=>'extra','lines'=>$lines,
+                'booking_id'=>$booking->id,'description'=>$data['description'] ?? null,'type'=>$data['type'],'kind'=>'extra','lines'=>$lines,
                 'total_cost'=>round(array_sum(array_column($lines,'cost')),2),
                 'request_key'=>$data['requestKey'],'confirmed_by'=>$request->user()->id,'confirmed_at'=>now(),
             ]);
@@ -409,6 +414,7 @@ class HawalaController extends Controller
                 return [
                     'id'=>'legacy-'.$rows->first()->id,'booking_id'=>$bookingId,
                     'type'=>'godam','kind'=>'extra','status'=>'confirmed',
+                    'description'=>$rows->first()->notes ?? null,
                     'confirmed_at'=>$rows->first()->moved_on?->format('Y-m-d'),
                     'lines'=>$rows->map(fn ($m) => [
                         'name'=>$m->item?->name ?? 'Unknown inventory item',

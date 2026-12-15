@@ -13,6 +13,7 @@ class Hawala extends Model
 
     protected $fillable = [
         'booking_id',
+        'description',
         'type',
         'status',
         'lines',
