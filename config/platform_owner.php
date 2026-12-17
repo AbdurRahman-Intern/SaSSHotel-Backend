@@ -1,6 +1,6 @@
 <?php
 
 return [
-    // Provided by your private .env. Do not commit the password into Git.
+    'email' => env('PLATFORM_OWNER_EMAIL'),
     'password' => env('PLATFORM_OWNER_PASSWORD'),
 ];

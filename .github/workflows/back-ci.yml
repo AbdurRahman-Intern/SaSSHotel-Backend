@@ -90,6 +90,10 @@ jobs:
       DB_USERNAME: root
       DB_PASSWORD: root
 
+      # Test-only platform owner credentials
+      PLATFORM_OWNER_EMAIL: ci-admin@hotelsaas.test
+      PLATFORM_OWNER_PASSWORD: "CI-Only-Test-Password-2026"
+
     steps:
       - uses: actions/checkout@v4
 
